@@ -1422,7 +1422,7 @@ function ExternalToolsSection() {
   return (
     <>
       <h2>Tools &amp; Agent CLIs</h2>
-      <p className="pref-sub">Configure editors, diff/merge tools, terminals and the agent CLIs used by Agent Sessions. Commands are launched with argument arrays (never shell-interpolated repository paths).</p>
+      <p className="pref-sub">Configure editors, diff/merge tools, terminals and the agent CLIs used by Agent Tideboard. Commands are launched with argument arrays (never shell-interpolated repository paths).</p>
       <Group title="Editors & diff tools">
         <PrefRow label="External Editor" setting="External Editor" hint="Command used by “Open in external editor” and “Edit This File” from external menus. Examples: code --wait, notepad, cursor. The file path is appended as the last argument."><TextPref value={prefs.externalEditor} onCommit={(v) => void save({ externalEditor: v })} placeholder="code --wait" width={360} /></PrefRow>
         <PrefRow label="External Terminal" setting="External Terminal" hint="Command used to open a terminal at the repository or file folder. Leave empty to open the system terminal (cmd.exe on Windows)."><TextPref value={prefs.externalTerminal} onCommit={(v) => void save({ externalTerminal: v })} placeholder="wt.exe -d ." width={360} /></PrefRow>
@@ -1430,12 +1430,12 @@ function ExternalToolsSection() {
         <PrefRow label="External Merge Tool" hint="Command invoked by “Open in external merge tool” in the conflict editor. The conflicted file path is appended (or replaces %f / {file}). If empty, configure Git's own merge tool separately."><TextPref value={prefs.externalMergeTool} onCommit={(v) => void save({ externalMergeTool: v })} placeholder="code --wait" width={360} /></PrefRow>
       </Group>
       <Group title="Agent CLIs">
-        <PrefRow label="Default agent CLI" hint="Preselected when opening a New Agent Session.">
+        <PrefRow label="Default agent CLI" hint="Preselected when opening a New Agent Run.">
           <SelectPref value={prefs.defaultCodingAgent} onChange={(v) => void save({ defaultCodingAgent: v })} options={Object.entries(AGENT_LABELS).map(([k, v]) => ({ label: v.label, value: k }))} />
         </PrefRow>
         <PrefRow label="Custom agent command" hint="Used when the Custom agent CLI is selected. The first token is the executable; remaining tokens are arguments. The agent runs in the session worktree inside a real PTY."><TextPref value={prefs.customCodingAgentCommand} onCommit={(v) => void save({ customCodingAgentCommand: v })} placeholder="my-agent --interactive" width={420} /></PrefRow>
         <PrefRow label="Agent CLI arguments" hint="Extra arguments appended to detected CLIs (Claude Code, Codex CLI, Copilot CLI, Gemini CLI, OpenCode)."><TextPref value={prefs.codingAgentArgs} onCommit={(v) => void save({ codingAgentArgs: v })} placeholder="--permission-mode acceptEdits" width={420} /></PrefRow>
-        <PrefRow label="Worktree setup commands" hint="One command per line. Run in the new worktree before the agent starts. Examples: npm install, pip install -r requirements.txt, copy .env.example .env. Override for one session in the New Agent Session dialog."><AreaPref value={prefs.setupCommands.join('\n')} rows={4} mono onCommit={(v) => void save({ setupCommands: v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) })} placeholder={'npm install\nnpm run build'} /></PrefRow>
+        <PrefRow label="Worktree setup commands" hint="One command per line. Run in the new worktree before the agent starts. Examples: npm install, pip install -r requirements.txt, copy .env.example .env. Override for one run in the New Agent Run dialog."><AreaPref value={prefs.setupCommands.join('\n')} rows={4} mono onCommit={(v) => void save({ setupCommands: v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) })} placeholder={'npm install\nnpm run build'} /></PrefRow>
         <div className="row u-m-8-0"><b className="u-fs-12-5">Detected agents</b><button className="mini-btn" onClick={() => void s.refreshAgents()}><RefreshCw size={12} /> Re-detect</button><span className="field-hint">Detection checks PATH for the executable. Nothing is installed automatically.</span></div>
         <div className="integration-grid">
           {detections.map((d) => (
@@ -1447,7 +1447,7 @@ function ExternalToolsSection() {
           ))}
           {detections.length === 0 && <div className="row"><Spinner size={14} /> Detecting coding agents…</div>}
         </div>
-        <div className="notice u-mt-10"><Info size={14} /><span><b>Terminal sessions.</b> Each Agent Session receives its own Git worktree and an independent ConPTY terminal via <code>portable-pty</code> and xterm.js. Output buffers are kept by the Rust backend while you switch tabs, and the agent process keeps running. Removing a worktree with uncommitted changes requires explicit force confirmation.</span></div>
+        <div className="notice u-mt-10"><Info size={14} /><span><b>Agent runs.</b> Each Agent Tideboard run receives its own Git worktree and an independent ConPTY terminal via <code>portable-pty</code> and xterm.js. Output buffers are kept by the Rust backend while you switch tabs, and the agent process keeps running. Removing a worktree with uncommitted changes requires explicit force confirmation.</span></div>
       </Group>
     </>
   );
@@ -1593,10 +1593,10 @@ function UiSection() {
             <CheckPref label="SHA column" checked={prefs.graph.showSha} onChange={(v) => void save({ graph: { ...prefs.graph, showSha: v } })} />
           </div>
         </PrefRow>
-        <PrefRow label="Toolbar button captions" setting="Toolbar button captions" hint="Show text captions beside the Undo, Redo, Pull, Push, Branch, Stash, Pop and Terminal toolbar buttons."><CheckPref checked={prefs.toolbarLabels} onChange={(v) => void save({ toolbarLabels: v })} /></PrefRow>
+        <PrefRow label="Toolbar button captions" setting="Toolbar button captions" hint="Show text captions beside the Undo, Redo, Branch, Stash, Unstash, Pull, Push, Terminal and Atlas AI toolbar buttons."><CheckPref checked={prefs.toolbarLabels} onChange={(v) => void save({ toolbarLabels: v })} /></PrefRow>
         <PrefRow label="Show Radar summary in the context ribbon" setting="Show Radar summary in the context ribbon" hint="Adds a compact Radar shortcut with the count of repositories containing uncommitted work to the top context ribbon."><CheckPref checked={prefs.showRadarStatus !== false} onChange={(v) => void save({ showRadarStatus: v })} /></PrefRow>
         <PrefRow label="Group worktree tabs with parent repo" hint="Keep tabs from a repository and its worktrees adjacent when tabs are reordered or restored."><CheckPref checked={prefs.groupWorktreeTabs} onChange={(v) => void save({ groupWorktreeTabs: v })} /></PrefRow>
-        <PrefRow label="Default left panel view" hint="Choose whether References (branches, tags, stashes) or Agent sessions is shown first in the left panel."><SelectPref value={prefs.autoResolveUi} onChange={(v) => void save({ autoResolveUi: v as 'list' | 'agents' })} options={[{ label: 'References', value: 'list' }, { label: 'Agent sessions', value: 'agents' }]} width={200} /></PrefRow>
+        <PrefRow label="Default left panel view" hint="Choose whether References (branches, tags, stashes) or Agent Tideboard is shown first in the left panel."><SelectPref value={prefs.autoResolveUi} onChange={(v) => void save({ autoResolveUi: v as 'list' | 'agents' })} options={[{ label: 'References', value: 'list' }, { label: 'Agent Tideboard', value: 'agents' }]} width={200} /></PrefRow>
       </Group>
     </>
   );
@@ -1608,7 +1608,7 @@ function EditorTerminalSection() {
   return (
     <>
       <h2>Editor &amp; Terminal</h2>
-      <p className="pref-sub">Formatting for the built-in file editor and the embedded terminal panel that runs coding-agent sessions. Both use real files/processes and keep working offline.</p>
+      <p className="pref-sub">Formatting for the built-in file editor and the embedded terminal panel that hosts agent runs. Both use real files/processes and keep working offline.</p>
       <Group title="Built-in file editor">
         <PrefRow label="Editor Tab Size" setting="Editor Tab Size" hint="Spaces inserted per indentation level in the CodeMirror editor."><NumPref value={prefs.editorTabSize || 2} min={1} max={8} onCommit={(v) => void save({ editorTabSize: v })} /></PrefRow>
         <PrefRow label="Insert Spaces in Editor" setting="Insert Spaces in Editor" hint="Press Tab to insert spaces rather than a literal tab character."><CheckPref checked={prefs.editorInsertSpaces !== false} onChange={(v) => void save({ editorInsertSpaces: v })} /></PrefRow>
@@ -1617,7 +1617,7 @@ function EditorTerminalSection() {
       </Group>
       <Group title="In-app terminal">
         <PrefRow label="Terminal Font Size" setting="Terminal Font Size" hint="xterm.js font size in pixels (10–24), used by terminal panels opened afterwards."><NumPref value={prefs.terminalFontSize || 13} min={10} max={24} onCommit={(v) => void save({ terminalFontSize: v })} /></PrefRow>
-        <PrefRow label="Terminal Shell" setting="Terminal Shell" hint="Shell binary for terminal tabs (for example pwsh.exe, powershell.exe, cmd.exe or bash). Leave blank to inherit the OS default for both terminals and agent sessions."><TextPref value={prefs.terminalShell || ''} onCommit={(v) => void save({ terminalShell: v.trim() })} placeholder="(OS default)" width={300} /></PrefRow>
+        <PrefRow label="Terminal Shell" setting="Terminal Shell" hint="Shell binary for terminal tabs (for example pwsh.exe, powershell.exe, cmd.exe or bash). Leave blank to inherit the OS default for both terminals and agent runs."><TextPref value={prefs.terminalShell || ''} onCommit={(v) => void save({ terminalShell: v.trim() })} placeholder="(OS default)" width={300} /></PrefRow>
         <PrefRow label="Terminal panel behavior" hint="Terminal tabs and agent PTY processes stay attached to their repository or worktree while you switch tabs, hide the panel or open another repository. Font size is read from preferences when xterm starts."><span className="field-hint">Per-repository terminal set · process stays alive when hidden</span></PrefRow>
       </Group>
       <div className="notice"><Info size={14} /><span>Editor and terminal preferences are stored per profile in the local SQLite store alongside everything else. Nothing is uploaded.</span></div>

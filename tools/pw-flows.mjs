@@ -92,7 +92,7 @@ await step('terminal + agents panel', async () => {
   await page.waitForTimeout(700);
   console.log('   terminal visible:', await page.locator('.terminal-panel').count(), 'empty:', (await page.locator('.terminal-empty').innerText().catch(() => 'none')).replace(/\n/g, ' | ').slice(0, 80));
   await page.screenshot({ path: '.tmp/screenshots/68-terminal-empty.png' });
-  const agentsBtn = page.locator('.left-panel .segmented button', { hasText: 'Agent sessions' }).first();
+  const agentsBtn = page.locator('.left-panel .segmented button', { hasText: 'Agent Tideboard' }).first();
   if (await agentsBtn.count()) { await agentsBtn.click(); await page.waitForTimeout(500); console.log('   left agents text:', (await page.locator('.left-panel').innerText()).replace(/\n/g, ' | ').slice(0, 140)); }
 });
 

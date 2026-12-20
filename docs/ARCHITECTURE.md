@@ -28,7 +28,7 @@
 │                        per-feature provider routing                │
 │   • services/providers.rs  GitHub, GitLab, Bitbucket Cloud/DC,     │
 │                        Azure DevOps, Jira, Trello adapters         │
-│   • services/agents.rs portable-pty agent sessions + worktrees     │
+│   • services/agents.rs portable-pty Agent Tideboard (agent runs) + worktrees     │
 │   • services/team.rs   self-hosted team server client              │
 │   • services/vault.rs  Windows DPAPI credential vault              │
 │   • services/logger.rs SQLite/log file + event log stream          │
@@ -60,7 +60,7 @@
 | `store.rs` | SQLite schema and queries mirroring the desktop data model; per-profile preferences and layout; credentials table used by DPAPI vault; AI usage and undo journals. |
 | `services/ai.rs` | AI providers, 36-preset provider catalog + per-profile custom presets, per-feature provider routing (incl. `copilot` group), completion adapters (`openai-compatible`, `anthropic`, `azure-openai`, `ollama`), redaction, JSON extraction, every feature prompt, Atlas AI features (`repo-brief`, `standup-summary`, `copilot-chat`, sanitized/validated `command-plan` via `planCommand`), commit planner, AI recompose preview/apply via interactive rebase, multi-commit explain, usage/limits, team policy enforcement. |
 | `services/providers.rs` | Integration configs, encrypted tokens, provider connectivity, repositories/PRs/issue/work-item adapters for GitHub/GitLab/Bitbucket Cloud + Data Center/Azure DevOps/Jira/Trello. |
-| `services/agents.rs` | PATH detection, portable-pty agent sessions with per-session worktree, setup commands, buffer replay, resize/write/stop/restart/remove, status refresh with child-handle generation guard against stale exit waiters, session/buffer garbage collection. |
+| `services/agents.rs` | PATH detection, portable-pty agent runs for Agent Tideboard with per-run worktree, setup commands, buffer replay, resize/write/stop/restart/remove, status refresh with child-handle generation guard against stale exit waiters, session/buffer garbage collection. |
 | `services/gc.rs` | Automatic garbage collection: background scheduler (startup + interval), SQLite prune/WAL-checkpoint/VACUUM, stale session + idle buffer cleanup, orphan worktree directory cleanup, stale update/temp/log cleanup, safe `git gc --auto` + `git worktree prune` on idle repositories. |
 | `sysopen.rs` | Validated external URL/path opening via `ShellExecuteW` (Windows) or structured `open`/`xdg-open` arguments (no `cmd.exe` shell). |
 | `services/team.rs` | Per-profile team server URL/token, status, login/register/SSO polling, member/team/shared repo group/activity/policy/audit/analytics/directory endpoints. |
@@ -69,7 +69,7 @@
 
 ## Data and profile isolation
 
-- App data directory: `ATLAS_DATA_DIR` environment override, otherwise Tauri app-data directory (`dev.atlasgit.desktop`). Contains `atlasgit.db` (SQLite WAL), `logs/atlasgit.log`, and `worktrees/` root for agent sessions.
+- App data directory: `ATLAS_DATA_DIR` environment override, otherwise Tauri app-data directory (`dev.atlasgit.desktop`). Contains `atlasgit.db` (SQLite WAL), `logs/atlasgit.log`, and `worktrees/` root for Agent Tideboard runs.
 - Profiles own preferences, Git identity, integration configs, AI providers/keys, server URL/tokens, layout/tab restoration. Tokens and API keys are stored only as DPAPI ciphertext in `credentials`; export/settings files never include secrets.
 - **Credential security**: Windows DPAPI-bound encryption is used on Windows (`windows-sys`); Linux builds use XChaCha20-Poly1305 with a random per-installation key file (`vault.key`, mode `0600`) and a `0600` SQLite database (macOS builds are not available — no MacBook/Apple machine). Legacy non-Windows base64 entries are readable once for migration and re-encrypted on next save. The renderer enforces a strict Content Security Policy and only `core:default` Tauri capabilities; see `docs/SECURITY_AUDIT.md` for the full audit and residual risks.
 - **Automatic maintenance**: a background GC service (Preferences ▸ General) periodically prunes/vacuums SQLite, trims idle agent buffers, removes stale temp/update/worktree artifacts, bounds logs and runs `git gc --auto` on idle repositories. See `docs/GARBAGE_COLLECTION.md`.

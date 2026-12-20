@@ -1,5 +1,5 @@
 // End-to-end UI verification for atlasgit AI features, multi-select, recompose, AI stash, branch explain,
-// provider presets/routing and Agent Sessions against the packaged Tauri release (WebView2 over CDP 9223).
+// provider presets/routing and Agent Tideboard against the packaged Tauri release (WebView2 over CDP 9223).
 // Usage: node tools/tauri-ai-flow.mjs <path-to-ui-ai-repo>
 import { chromium } from 'playwright';
 import http from 'node:http';
@@ -399,7 +399,7 @@ await step('branch-explain-from-left-panel', async () => {
   await closeModalByButton('Close');
 });
 
-// ===================== 7. Agent Sessions panel: PTY session card, live status, review/cleanup =====================
+// ===================== 7. Agent Tideboard panel: PTY run card, live status, review/cleanup =====================
 await step('agent-session-panel-lifecycle', async () => {
   const depsDir = path.resolve('src-tauri/target/debug/deps');
   const fakeAgent = fs.readdirSync(depsDir).filter((f) => f.startsWith('fake_agent') && f.endsWith('.exe')).sort().pop();
@@ -411,7 +411,7 @@ await step('agent-session-panel-lifecycle', async () => {
   log('   session created:', sess.id.slice(0, 8), sess.branch, sess.status, '| worktree:', sess.worktreePath);
   check(fs.existsSync(sess.worktreePath), 'session worktree should exist on disk');
 
-  await page.locator('.left-top .segmented button', { hasText: 'Agent sessions' }).click();
+  await page.locator('.left-top .segmented button', { hasText: 'Agent Tideboard' }).click();
   const card = page.locator('.agent-card', { hasText: 'agent/ui-demo' }).first();
   await card.waitFor({ timeout: 20000 });
   await page.waitForFunction(() => { const c = Array.from(document.querySelectorAll('.agent-card')).find((el) => el.innerText.includes('agent/ui-demo')); return c && /running/i.test(c.innerText); }, null, { timeout: 20000 });

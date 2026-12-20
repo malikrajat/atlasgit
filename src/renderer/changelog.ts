@@ -18,7 +18,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     highlights: [
       'Renamed the built-in assistant to Atlas AI across the toolbar, command palette, settings, help text and documentation.',
       'Refreshed the default look: jade-teal accent with warm amber highlights, updated brand mark palette, grouped toolbar, rounded-square lane map nodes and sentence-case list headers (Refs, Lanes, Summary, Created by, When, Hash).',
-      'Clarified navigation wording: References and Agent sessions in the left panel, Logs & Support in settings, Worktree setup commands, Unstash, and Ctrl+Alt+L for toggling the left panel.',
+      'Renamed the agent-worktree feature to Agent Tideboard (each isolated worktree task is an agent run; New Agent Run, agent run started/removed, Worktrees & Runs counters) so the feature has a distinct AtlasGit identity.',
+      'Clarified navigation wording: References and Agent Tideboard in the left panel, Logs & Support in settings, Worktree setup commands, Unstash, and Ctrl+Alt+L for toggling the left panel.',
       'Rewrote the About page, README, trademark notes and contributor guide in AtlasGit\'s own voice.',
       'Added THIRD_PARTY_NOTICES.md with bundled open-source license texts and a Third-party notices reader in the app.',
       'Added the repository originality and copy-accuracy guard (npm run check:provenance) and wired it into CI and release builds.',
@@ -44,13 +45,13 @@ export const CHANGELOG: ChangelogRelease[] = [
     highlights: [
       'Fixed the terminal panel crash ("Cannot assign to read only property \'toString\'") when opening the terminal or restoring a session with it open by disabling prototype freezing, which conflicted with xterm.js initialization; strict CSP remains enabled.',
       'Fixed Stage All Changes and other large staging/unstaging operations failing with "os error 206" in repositories with thousands of changed paths by batching Git path arguments below the Windows command-line limit.',
-      'Fixed the Team & Organization tab showing the generic title "Tab", and fixed the New Agent Session dialog keeping Start disabled for the Custom command agent after a command is entered.',
+      'Fixed the Team & Organization tab showing the generic title "Tab", and fixed the New Agent Run dialog keeping Start disabled for the Custom command agent after a command is entered.',
       'Fixed the "Prism is not defined" crash when opening file diffs; syntax highlighting now initializes reliably in development and packaged builds across TypeScript/JavaScript, CSS, Markdown, JSON, YAML/TOML, Python, Rust, Go and other languages.',
       'Fixed unstaged/staged file row hover flicker by overlaying the Stage/Unstage action with a smooth fade, keeping row heights and file paths completely stable.',
       'Restored repository tabs now load lazily without stealing focus, while only the active repository refreshes at startup; startup checks run in parallel and the Start page Action Center scans on demand.',
       'Additional performance optimizations across lane map rendering, status refresh, repository scanning and terminal lifecycle, plus UI/UX polish for dialogs, menus, tooltips, empty states and keyboard navigation.',
       'Added one-click browser links for repository web pages from the title bar, repository menu, context menus, Repository Management, Action Center and Command Palette, with safe remote URL parsing and tests.',
-      'Expanded regression coverage across menus, settings, diff/editor views, terminal controls, AI providers, conflict resolution and agent sessions.',
+      'Expanded regression coverage across menus, settings, diff/editor views, terminal controls, AI providers, conflict resolution and agent runs.',
     ],
   },
   {

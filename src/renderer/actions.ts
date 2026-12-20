@@ -891,7 +891,7 @@ export function showInfoModal(title: string, text: string): void {
   useApp.getState().openCustomModal('info', { title, text });
 }
 
-/** Opens a plain interactive shell tab in the repository's folder (not an agent session or worktree). */
+/** Opens a plain interactive shell tab in the repository's folder (not an agent run or worktree). */
 export async function openTerminalTab(repoPath?: string): Promise<void> {
   const s = useApp.getState();
   const a = activeRepo();

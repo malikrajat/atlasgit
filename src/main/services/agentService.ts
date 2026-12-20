@@ -260,7 +260,7 @@ export class AgentService {
     const rt: Runtime = { info, buffer: '', cols: 120, rows: 30 };
     this.runtimes.set(info.id, rt);
     this.persist();
-    this.log?.('info', `Agent session ${info.id.slice(0, 8)}: created worktree ${worktreePath}`);
+    this.log?.('info', `Agent run ${info.id.slice(0, 8)}: created worktree ${worktreePath}`);
     this.spawnPty(rt);
     return { ...info };
   }
@@ -271,7 +271,7 @@ export class AgentService {
 
   private runtime(sessionId: string): Runtime {
     const rt = this.runtimes.get(sessionId);
-    if (!rt) throw new Error('Agent session not found.');
+    if (!rt) throw new Error('Agent run not found.');
     return rt;
   }
 

@@ -720,7 +720,7 @@ function ComposerModal({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-// ---------- New Agent Session ----------
+// ---------- New Agent Run ----------
 function NewAgentModal() {
   const s = useApp();
   const a = requireRepo();
@@ -756,21 +756,21 @@ function NewAgentModal() {
       s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false });
       s.setTerminal(true, sess.id);
       s.closeCustomModal();
-      s.toast('success', 'Agent session started', `${sess.agentLabel} on ${sess.branch} in its own worktree`);
+      s.toast('success', 'Agent run started', `${sess.agentLabel} on ${sess.branch} in its own worktree`);
       void s.refreshAgents();
     } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
   };
 
   return (
-    <Modal title="New Agent Session" icon={<Zap size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="md"
+    <Modal title="New Agent Run" icon={<Zap size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="md"
       footer={<>
         <div className="mf-spacer" />
         <button className="btn" disabled={busy} onClick={() => s.closeCustomModal()}>Cancel</button>
-        <button className="btn primary" disabled={busy || !a || selectedMissing || (agent === 'custom' && !customCmd.trim())} onClick={() => void start()}>{busy ? <Spinner size={13} /> : <Play size={14} />} {busy ? 'Preparing worktree…' : 'Create session'}</button>
+        <button className="btn primary" disabled={busy || !a || selectedMissing || (agent === 'custom' && !customCmd.trim())} onClick={() => void start()}>{busy ? <Spinner size={13} /> : <Play size={14} />} {busy ? 'Preparing worktree…' : 'Start run'}</button>
       </>}>
       {!a && <div className="notice error"><AlertTriangle size={14} /><span>Open a repository first.</span></div>}
       {error && <div className="modal-error">{error}</div>}
-      <Field label="Branch name" hint="A new local branch is created for this session in a dedicated worktree.">
+      <Field label="Branch name" hint="A new local branch is created for this agent run in a dedicated worktree.">
         <input className="input" autoFocus value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/agent-task" />
       </Field>
       <Field label="Base branch">
@@ -792,7 +792,7 @@ function NewAgentModal() {
       )}
       {agent !== 'custom' && selected?.installed && <div className="field-hint u-mt-neg-5"><CheckIcon size={11} /> Detected at <code>{selected.executable}</code>{selected.version ? ` · ${selected.version}` : ''}</div>}
       {agent === 'custom' && (
-        <Field label="Custom agent command" hint="Full command line executed inside the session terminal, e.g. my-agent --stdio">
+        <Field label="Custom agent command" hint="Full command line executed inside the run terminal, e.g. my-agent --stdio">
           <input className="input" value={customCmd} onChange={(e) => setCustomCmd(e.target.value)} placeholder="my-agent --interactive" />
         </Field>
       )}

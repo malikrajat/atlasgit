@@ -90,7 +90,7 @@ pub fn cleanup_stale_temp_files(temp_dir: &Path, cutoff_ms: i64) -> (u64, u64) {
 }
 
 /// Removes unreferenced, non-symlink directories under `worktrees_root` whose mtime is
-/// older than `cutoff_ms`. Any directory referenced by an active agent session is kept,
+/// older than `cutoff_ms`. Any directory referenced by an active agent run is kept,
 /// as is anything that is not a direct child of the worktrees root.
 pub fn cleanup_orphan_worktree_dirs(worktrees_root: &str, active_paths: &[String], cutoff_ms: i64) -> (u64, u64) {
     let root = Path::new(worktrees_root);

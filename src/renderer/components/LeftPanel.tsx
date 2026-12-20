@@ -356,7 +356,7 @@ export function LeftPanel() {
                     { label: 'Show in file manager', icon: <Folder size={13} />, disabled: w.missing, onClick: () => { void window.atlas.app.openPath(w.path); } },
                     { label: 'Copy worktree path', icon: <Copy size={13} />, onClick: () => void copy(w.path, 'Worktree path') },
                     { separator: true },
-                    { label: w.locked ? 'Unlock worktree' : 'Lock worktree…', icon: w.locked ? <Unlock size={13} /> : <Lock size={13} />, onClick: async () => { try { if (w.locked) { await s.git(repoPath, 'lockWorktree', { path: w.path, lock: false }); s.toast('success', 'Worktree unlocked'); } else { const v = await s.openForm({ title: 'Lock worktree', submitLabel: 'Lock', size: 'sm', fields: [{ name: 'reason', label: 'Reason (optional)', placeholder: 'e.g. agent session running' }], onSubmit: async (val) => { await s.git(repoPath, 'lockWorktree', { path: w.path, lock: true, reason: String(val.reason) || undefined }); s.toast('success', 'Worktree locked'); } }); void v; } } catch { /* shown */ } } },
+                    { label: w.locked ? 'Unlock worktree' : 'Lock worktree…', icon: w.locked ? <Unlock size={13} /> : <Lock size={13} />, onClick: async () => { try { if (w.locked) { await s.git(repoPath, 'lockWorktree', { path: w.path, lock: false }); s.toast('success', 'Worktree unlocked'); } else { const v = await s.openForm({ title: 'Lock worktree', submitLabel: 'Lock', size: 'sm', fields: [{ name: 'reason', label: 'Reason (optional)', placeholder: 'e.g. agent run active' }], onSubmit: async (val) => { await s.git(repoPath, 'lockWorktree', { path: w.path, lock: true, reason: String(val.reason) || undefined }); s.toast('success', 'Worktree locked'); } }); void v; } } catch { /* shown */ } } },
                     { label: 'Remove worktree…', icon: <Trash2 size={13} />, danger: true, disabled: w.isMain, onClick: () => void removeWorktreeAction(w.path, w.branch) },
                     { label: 'Prune stale worktrees', icon: <RefreshCw size={13} />, onClick: async () => { try { await s.git(repoPath, 'pruneWorktrees', undefined); s.toast('success', 'Stale worktrees pruned'); } catch { /* shown */ } } },
                   ]);
@@ -477,12 +477,12 @@ export function LeftPanel() {
         <div className="left-top-row">
           <div className="segmented grow">
             <button className={s.leftMode === 'list' ? 'active' : ''} onClick={() => s.setLeftMode('list')}><GitBranch size={13} /> References</button>
-            <button className={s.leftMode === 'agents' ? 'active' : ''} onClick={() => s.setLeftMode('agents')}><Boxes size={13} /> Agent sessions</button>
+            <button className={s.leftMode === 'agents' ? 'active' : ''} onClick={() => s.setLeftMode('agents')}><Boxes size={13} /> Agent Tideboard</button>
           </div>
           {s.leftMode === 'list' ? (
             <button className="icon-btn sm" title="Refresh references" onClick={() => void refreshActiveRepo()}><RefreshCw size={14} /></button>
           ) : (
-            <button className="icon-btn sm" title="Refresh agents & worktrees" onClick={() => { void s.refreshAgents(); void refreshActiveRepo(); }}><RefreshCw size={14} /></button>
+            <button className="icon-btn sm" title="Refresh Agent Tideboard runs & worktrees" onClick={() => { void s.refreshAgents(); void refreshActiveRepo(); }}><RefreshCw size={14} /></button>
           )}
         </div>
         {s.leftMode === 'list' ? (
@@ -498,8 +498,8 @@ export function LeftPanel() {
           </>
         ) : (
           <>
-            <div className="left-viewing"><span>Worktrees {snap.worktrees.length} · Sessions {repoAgents.length}</span></div>
-            <div className="filter-input-wrap"><Search size={13} /><input className="filter-input" value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} placeholder="Filter worktrees & sessions" /></div>
+            <div className="left-viewing"><span>Worktrees {snap.worktrees.length} · Runs {repoAgents.length}</span></div>
+            <div className="filter-input-wrap"><Search size={13} /><input className="filter-input" value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} placeholder="Filter worktrees & runs" /></div>
           </>
         )}
       </div>
@@ -531,7 +531,7 @@ export function LeftPanel() {
               </div>
             )}
             {shownAgents.length === 0 && plainWorktrees.length === 0 && (
-              <div className="left-empty u-p-12-4">No agent sessions or extra worktrees for this repository. Start a session to create an isolated worktree and terminal.</div>
+              <div className="left-empty u-p-12-4">No agent runs or extra worktrees for this repository. Start a run to create an isolated worktree and terminal.</div>
             )}
             {shownAgents.map((sess) => (
               <div
@@ -548,10 +548,10 @@ export function LeftPanel() {
                     { separator: true },
                     { label: 'Restart agent', icon: <RotateCcw size={13} />, onClick: () => void restartAgent(sess.id) },
                     { label: 'Stop agent', icon: <CircleStop size={13} />, disabled: sess.status !== 'running' && sess.status !== 'starting', onClick: () => void stopAgent(sess.id) },
-                    { label: 'Push session branch', icon: <ArrowUp size={13} />, onClick: () => void pushSession(sess) },
+                    { label: 'Push run branch', icon: <ArrowUp size={13} />, onClick: () => void pushSession(sess) },
                     { label: 'Create pull request…', icon: <GitPullRequest size={13} />, onClick: () => void prFromSession(sess) },
                     { separator: true },
-                    { label: 'Remove session & worktree…', icon: <Trash2 size={13} />, danger: true, onClick: () => void removeSessionFlow(sess) },
+                    { label: 'Remove run & worktree…', icon: <Trash2 size={13} />, danger: true, onClick: () => void removeSessionFlow(sess) },
                   ]);
                 }}
               >
@@ -754,11 +754,11 @@ async function removeSessionFlow(sess: import('../../shared/types').AgentSession
   const run = async (force: boolean): Promise<void> => {
     await window.atlas.agents.invoke('remove', { sessionId: sess.id, force, deleteWorktree: true });
     s.removeAgentSession(sess.id);
-    s.toast('success', 'Agent session removed', `${sess.branch} worktree cleaned up`);
+    s.toast('success', 'Agent run removed', `${sess.branch} worktree cleaned up`);
   };
   try {
     const ok = await s.confirmDialog({
-      title: `Remove agent session on ${sess.branch}?`, danger: true, confirmLabel: 'Remove session & worktree',
+      title: `Remove agent run on ${sess.branch}?`, danger: true, confirmLabel: 'Remove run & worktree',
       message: 'Stops the agent, removes the dedicated worktree directory and leaves the branch itself intact. Uncommitted work inside the worktree will be discarded if force removal is needed.',
       onConfirm: async () => { await run(false); },
     });
@@ -773,7 +773,7 @@ async function removeSessionFlow(sess: import('../../shared/types').AgentSession
       });
       void force;
     } else {
-      s.toast('error', 'Could not remove session', msg);
+      s.toast('error', 'Could not remove run', msg);
     }
   }
 }

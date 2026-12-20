@@ -47,6 +47,7 @@ const BANNED_TEXT = [
   { label: 'capitalized multi-repo feature label', re: new RegExp('\\bWork' + 'spaces\\b'), probes: [] },
   { label: 'retired conflict action label', re: rx('\\bAuto-', 'resolve with AI\\b'), probes: [t('Auto-', 'resolve with AI')] },
   { label: 'retired agent dialog label', re: rx('\\bStart an ', 'Agent Session\\b'), probes: [t('Start an ', 'Agent Session')] },
+  { label: 'retired agent-session feature label', re: rx('\\bAgent\\s+', 'Sessions?\\b'), probes: [t('Agent ', 'Sessions'), t('Agent ', 'Session'), t('agent ', 'sessions'), t('agent ', 'session')] },
   { label: 'retired setup label', re: new RegExp('\\bSetup ' + 'Commands\\b'), probes: [t('Setup ', 'Commands')] },
   { label: 'retired preferences search copy', re: rx('Changes save ', 'automatically|Search ', 'settings'), probes: [t('Changes save ', 'automatically'), t('Search ', 'settings')] },
   { label: 'retired assistant name', re: rx('\\bAI ', 'Copi', 'lot\\b'), probes: [t('AI ', 'Copi', 'lot')] },
@@ -66,6 +67,7 @@ const REPO_WIDE_BANNED_TEXT = [
   ...BRAND_PROBES,
   ...BANNED_TEXT.filter((rule) => [
     'retired assistant name',
+    'retired agent-session feature label',
     'retired clone/derived overstatement',
     'unqualified full-locality claim',
     'unqualified absolute-privacy claim',

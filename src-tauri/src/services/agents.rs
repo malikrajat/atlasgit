@@ -564,13 +564,13 @@ impl AgentService {
             });
             Self::persist_locked(&runtimes, &self.store);
         }
-        self.logger.info("agents", &format!("Agent session {}: created worktree {worktree_path}", &id[..id.len().min(8)]));
+        self.logger.info("agents", &format!("Agent run {}: created worktree {worktree_path}", &id[..id.len().min(8)]));
         self.spawn_pty(&id);
         Ok(info)
     }
 
-    /// Opens a plain interactive shell in the repository itself (not a worktree or agent session).
-    /// Terminal sessions share the PTY/buffer plumbing with agent sessions, but removal never deletes a directory.
+    /// Opens a plain interactive shell in the repository itself (not a worktree or agent run).
+    /// Terminal sessions share the PTY/buffer plumbing with agent runs, but removal never deletes a directory.
     pub fn create_terminal(&self, args: &Value) -> Result<Value, String> {
         let repo_path = args["repoPath"].as_str().unwrap_or("");
         let repo_snap = self.git.snapshot(repo_path, None)?;
@@ -618,7 +618,7 @@ impl AgentService {
 
     pub fn write(&self, session_id: &str, data: &str) -> Result<(), String> {
         let mut runtimes = self.runtimes.lock().unwrap();
-        let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent session not found.".into()); };
+        let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent run not found.".into()); };
         if let Some(w) = rt.writer.as_mut() {
             w.write_all(data.as_bytes()).map_err(|e| format!("Could not write to terminal: {e}"))?;
             let _ = w.flush();
@@ -628,7 +628,7 @@ impl AgentService {
 
     pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), String> {
         let mut runtimes = self.runtimes.lock().unwrap();
-        let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent session not found.".into()); };
+        let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent run not found.".into()); };
         rt.cols = cols.clamp(20, 400);
         rt.rows = rows.clamp(5, 200);
         if let Some(m) = &rt.master {
@@ -639,13 +639,13 @@ impl AgentService {
 
     pub fn get_buffer(&self, session_id: &str) -> Result<String, String> {
         let runtimes = self.runtimes.lock().unwrap();
-        runtimes.get(session_id).map(|r| r.buffer.clone()).ok_or_else(|| "Agent session not found.".into())
+        runtimes.get(session_id).map(|r| r.buffer.clone()).ok_or_else(|| "Agent run not found.".into())
     }
 
     pub fn stop(&self, session_id: &str) -> Result<Value, String> {
         {
             let mut runtimes = self.runtimes.lock().unwrap();
-            let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent session not found.".into()); };
+            let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent run not found.".into()); };
             rt.manual_stop.store(true, Ordering::Relaxed);
             rt.stop_flag.store(true, Ordering::Relaxed);
             if let Some(child) = rt.child.lock().unwrap().as_mut() {
@@ -666,7 +666,7 @@ impl AgentService {
     pub fn restart(&self, session_id: &str) -> Result<Value, String> {
         {
             let mut runtimes = self.runtimes.lock().unwrap();
-            let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent session not found.".into()); };
+            let Some(rt) = runtimes.get_mut(session_id) else { return Err("Agent run not found.".into()); };
             rt.manual_stop.store(true, Ordering::Relaxed);
             rt.stop_flag.store(true, Ordering::Relaxed);
             if let Some(child) = rt.child.lock().unwrap().as_mut() {
@@ -683,7 +683,7 @@ impl AgentService {
         std::thread::sleep(Duration::from_millis(60));
         {
             let runtimes = self.runtimes.lock().unwrap();
-            if !runtimes.contains_key(session_id) { return Err("Agent session not found.".into()); }
+            if !runtimes.contains_key(session_id) { return Err("Agent run not found.".into()); }
         }
         self.spawn_pty(session_id);
         let info = { let runtimes = self.runtimes.lock().unwrap(); runtimes.get(session_id).map(|r| r.info.clone()).unwrap_or(Value::Null) };
@@ -693,7 +693,7 @@ impl AgentService {
     pub fn remove(&self, session_id: &str, force: bool, delete_worktree: bool) -> Result<(), String> {
         let info = {
             let runtimes = self.runtimes.lock().unwrap();
-            runtimes.get(session_id).map(|r| r.info.clone()).ok_or_else(|| "Agent session not found.".to_string())?
+            runtimes.get(session_id).map(|r| r.info.clone()).ok_or_else(|| "Agent run not found.".to_string())?
         };
         let has_child = {
             let runtimes = self.runtimes.lock().unwrap();
@@ -721,7 +721,7 @@ impl AgentService {
     pub fn refresh_status(&self, session_id: &str) -> Result<Value, String> {
         let worktree = {
             let runtimes = self.runtimes.lock().unwrap();
-            let Some(rt) = runtimes.get(session_id) else { return Err("Agent session not found.".into()); };
+            let Some(rt) = runtimes.get(session_id) else { return Err("Agent run not found.".into()); };
             rt.info["worktreePath"].as_str().unwrap_or("").to_string()
         };
         if Path::new(&worktree).exists() {
@@ -736,7 +736,7 @@ impl AgentService {
                 }
             }
         }
-        let info = { let runtimes = self.runtimes.lock().unwrap(); runtimes.get(session_id).map(|r| r.info.clone()).ok_or_else(|| "Agent session not found.".to_string())? };
+        let info = { let runtimes = self.runtimes.lock().unwrap(); runtimes.get(session_id).map(|r| r.info.clone()).ok_or_else(|| "Agent run not found.".to_string())? };
         self.notify(&info);
         Ok(info)
     }

@@ -127,7 +127,7 @@ export function TerminalPanel() {
   const activeRepoPath = activeTab?.kind === 'repo' ? activeTab.repoPath : undefined;
 
   // Each repository/worktree gets its own terminal set: plain terminal tabs run in that exact folder,
-  // while agent sessions belong to their parent repo and appear when their worktree tab is active.
+  // while agent runs belong to their parent repo and appear when their worktree tab is active.
   const scoped = useMemo(() => {
     const all = s.agentSessions;
     if (!activeRepoPath) return all;
@@ -197,7 +197,7 @@ export function TerminalPanel() {
         ))}
         <span className="grow" />
         <button className="icon-btn xs" title="New terminal tab in this repository" onClick={() => void openTerminalTab(activeRepoPath)}><Plus size={14} /></button>
-        <button className="icon-btn xs" title="New Agent Session (dedicated worktree)" onClick={() => s.openCustomModal('new-agent')}><Zap size={14} /></button>
+        <button className="icon-btn xs" title="New Agent Run (dedicated worktree)" onClick={() => s.openCustomModal('new-agent')}><Zap size={14} /></button>
         {active && (active.status === 'running' || active.status === 'starting') && (
           <button className="icon-btn xs" title={active.isTerminal ? 'Stop terminal' : `Stop ${active.branch}`} onClick={() => void control('stop', active.id)}><CircleStop size={14} /></button>
         )}
@@ -213,10 +213,10 @@ export function TerminalPanel() {
         <div className="terminal-empty">
           <Boxes size={24} />
           <div><b>No terminal open in this repository</b></div>
-          <div>Open a local shell in the repository folder, or open an agent session with its own worktree. Each repository/worktree keeps its own set of terminal tabs.</div>
+          <div>Open a local shell in the repository folder, or start an agent run in its own worktree. Each repository/worktree keeps its own set of terminal tabs.</div>
           <div className="row u-gap-8">
             <button className="btn primary sm" disabled={!activeRepoPath} onClick={() => void openTerminalTab(activeRepoPath)}><Plus size={13} /> New Terminal</button>
-            <button className="btn sm" disabled={!activeRepoPath} onClick={() => s.openCustomModal('new-agent')}><Zap size={13} /> New Agent Session</button>
+            <button className="btn sm" disabled={!activeRepoPath} onClick={() => s.openCustomModal('new-agent')}><Zap size={13} /> New Agent Run</button>
           </div>
         </div>
       )}

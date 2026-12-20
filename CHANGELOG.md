@@ -8,7 +8,8 @@ All notable changes to atlasgit are documented in this file. The in-app
 
 - Renamed the built-in assistant to **Atlas AI** across the toolbar, command palette, settings, help text and documentation.
 - Refreshed the default studio palette: jade-teal accent with warm amber highlights, updated brand-mark colours and graph nodes in the lane map.
-- Reorganized navigation wording around References and Agent sessions, Logs & Support, Worktree setup commands, Unstash and the Ctrl+Alt+L left-panel shortcut.
+- Renamed the agent-worktree feature to **Agent Tideboard** (each isolated worktree task is an agent run; New Agent Run, agent run started/removed, Worktrees & Runs counters) so the feature has a distinct AtlasGit identity.
+- Reorganized navigation wording around References and Agent Tideboard, Logs & Support, Worktree setup commands, Unstash and the Ctrl+Alt+L left-panel shortcut.
 - Rewrote the About page, README, trademark notes, contributor guide and this changelog in AtlasGit's own voice.
 - Added `THIRD_PARTY_NOTICES.md` with bundled open-source license texts and a Third-party notices reader in the app.
 - Added `npm run check:provenance` (repository originality, copy-accuracy and privacy-claim guard) to CI and release builds.
@@ -30,9 +31,9 @@ All notable changes to atlasgit are documented in this file. The in-app
 - Fixed the terminal panel crash (`Cannot assign to read only property 'toString' of object '#<Object>'`) when opening the terminal or restoring a session with the panel open: `freezePrototype` is disabled because freezing `Object.prototype` conflicts with xterm.js initialization. Strict CSP remains enabled.
 - Fixed `Stage All Changes` / large staging operations failing with `os error 206` in repositories with thousands of changed paths by batching `git add` / `git reset` path arguments below the Windows command-line limit.
 - Fixed the Team & Organization tab showing the generic title "Tab" instead of its name.
-- Fixed the New Agent Session dialog keeping the Start button disabled for the Custom command agent after a custom command was entered.
-- Fixed custom agent session startup so the custom command is validated inside the dialog with a clear enabled/disabled state.
-- Hardened repository selection, dialog confirmations, context menus and tab handling with additional regression coverage across menus, settings, terminal, AI providers, conflict resolution and agent sessions.
+- Fixed the New Agent Run dialog keeping the Start button disabled for the Custom command agent after a custom command was entered.
+- Fixed custom agent run startup so the custom command is validated inside the dialog with a clear enabled/disabled state.
+- Hardened repository selection, dialog confirmations, context menus and tab handling with additional regression coverage across menus, settings, terminal, AI providers, conflict resolution and agent runs.
 
 **Diff viewer & file list fixes**
 - Fixed the "Prism is not defined" crash when opening unstaged, staged or commit file diffs; Prism grammars now register explicitly in dependency order in both development and packaged builds, restoring syntax highlighting for TypeScript/TSX, JavaScript/JSX, CSS, Markdown, JSON, YAML/INI/TOML and other supported languages.

@@ -51,9 +51,9 @@ AtlasGit is an independent, account-free visual Git desktop client built with Ru
 - Commit message and commit-planning assistance, recompose planning, single/multi-commit/branch/file explanations, pre-commit review, branch-name suggestions, `.gitignore` generation, conflict suggestions, PR/stash text, reviews and changelogs.
 - Details and privacy controls: [AI_FEATURES.md](AI_FEATURES.md).
 
-## Agent sessions & terminal
+## Agent Tideboard & terminal
 
-- Coding-agent sessions in dedicated Git worktrees with independent PTY terminals (ConPTY via `portable-pty`), replay buffers, setup commands, environment metadata, start/stop/restart/remove, push/PR helpers and stale-session cleanup.
+- Coding-agent runs in dedicated Git worktrees with independent PTY terminals (ConPTY via `portable-pty`), replay buffers, setup commands, environment metadata, start/stop/restart/remove, push/PR helpers and stale-run cleanup.
 - Built-in terminal panel with plain shells and per-repository tabs (xterm.js), configurable shell and font size.
 - Detects common coding-agent CLIs and supports a custom command.
 

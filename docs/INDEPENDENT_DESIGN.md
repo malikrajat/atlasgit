@@ -5,7 +5,7 @@ This document records how AtlasGit's code, visual identity and documentation are
 ## Original work
 
 - **Desktop runtime:** Rust + Tauri 2 with a React 19 / TypeScript renderer. The Git engine drives the user's own `git` executable with argument arrays (no shell). No Electron, Node.js or Chromium runtime is bundled with the desktop app.
-- **Application code:** the Git orchestration layer, lane map layout engine, SQLite store, credential vault, provider adapters, Atlas AI client, agent sessions and the optional self-hosted Team Server were written for AtlasGit. Integrations follow public REST API documentation and Git's documented command-line behaviour.
+- **Application code:** the Git orchestration layer, lane map layout engine, SQLite store, credential vault, provider adapters, Atlas AI client, Agent Tideboard (agent runs) and the optional self-hosted Team Server were written for AtlasGit. Integrations follow public REST API documentation and Git's documented command-line behaviour.
 - **Visual identity:** the AtlasGit name, wordmark, application icon (generated from `scripts/gen-icon.py`), in-app brand mark, jade/amber palette, layout, CSS and interface copy are project assets created for AtlasGit. In-app interface icons use the open-source Lucide set (ISC); fonts are OS system fonts (no font files are bundled in the desktop app).
 - **Website:** the static site, its pages, copy, illustrations and generated Open Graph cards are authored in the website repository. It self-hosts Inter and Space Grotesk under the SIL OFL 1.1 with license files included.
 
@@ -36,7 +36,7 @@ Bundled open-source dependencies and license texts are listed in `THIRD_PARTY_NO
 
 ## Source tree map
 
-- `src-tauri/` — Rust backend, Git engine, local SQLite store, credential vault, integrations, Atlas AI client, agent sessions and Team Server client.
+- `src-tauri/` — Rust backend, Git engine, local SQLite store, credential vault, integrations, Atlas AI client, Agent Tideboard (agent runs) and Team Server client.
 - `src/renderer/`, `src/shared/` — React UI, state store and TypeScript helpers.
 - `server/` — optional self-hosted Node/Fastify Team Server.
 - `src/main/` — earlier Electron/Node bridge retained for historical tests and reference; not bundled by the Tauri installer.

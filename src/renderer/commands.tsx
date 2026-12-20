@@ -57,7 +57,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'nav.pullRequests', title: 'Open Pull Requests', category: 'Navigate', icon: <GitPullRequest size={15} />, run: () => useApp.getState().newTab('pull-requests') },
   { id: 'nav.issues', title: 'Open Issues', category: 'Navigate', icon: <CircleDot size={15} />, run: () => useApp.getState().newTab('issues') },
   { id: 'nav.team', title: 'Open Team & Organization', category: 'Navigate', keywords: 'server sso audit analytics policies', icon: <Users size={15} />, run: () => useApp.getState().newTab('team') },
-  { id: 'nav.agents', title: 'Show Agent Sessions in Left Panel', category: 'Navigate', icon: <Boxes size={15} />, requiresRepo: true, run: () => { const s = useApp.getState(); s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },
+  { id: 'nav.agents', title: 'Show Agent Tideboard in Left Panel', category: 'Navigate', icon: <Boxes size={15} />, requiresRepo: true, run: () => { const s = useApp.getState(); s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },
   { id: 'nav.listPanel', title: 'Show References in Left Panel', category: 'Navigate', icon: <ListTree size={15} />, requiresRepo: true, run: () => { const s = useApp.getState(); s.setLeftMode('list'); s.updateLayout({ leftCollapsed: false }); } },
 
   // Git operations
@@ -92,7 +92,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'git.repoInfo', title: 'Repository Info (Path, Git Version, Config, Remotes)…', category: 'Repository', keywords: 'info metadata git dir object format', icon: <Info size={15} />, requiresRepo: true, run: () => showRepoInfoAction() },
   { id: 'git.gc', title: 'Run Git Maintenance (git gc)…', category: 'Repository', keywords: 'maintenance optimize pack gc cleanup', icon: <RefreshCw size={15} />, requiresRepo: true, run: () => runMaintenanceAction('gc') },
   { id: 'git.fsck', title: 'Check Repository Integrity (git fsck)…', category: 'Repository', keywords: 'fsck verify corrupt objects', icon: <RefreshCw size={15} />, requiresRepo: true, run: () => runMaintenanceAction('fsck') },
-  { id: 'git.newAgent', title: 'New Agent Session…', category: 'Agents', icon: <SquareTerminal size={15} />, requiresRepo: true, run: () => useApp.getState().openCustomModal('new-agent') },
+  { id: 'git.newAgent', title: 'New Agent Run…', category: 'Agents', icon: <SquareTerminal size={15} />, requiresRepo: true, run: () => useApp.getState().openCustomModal('new-agent') },
   { id: 'git.newTerminal', title: 'New Terminal in Current Repository', category: 'Agents', keywords: 'shell powershell bash cmd terminal', icon: <SquareTerminal size={15} />, requiresRepo: true, run: () => openTerminalTab() },
   { id: 'ai.copilot', title: 'Open Atlas AI (Lifecycle Assistant)', category: 'AI', keywords: 'copilot assistant panel open lifecycle', icon: <Sparkles size={15} />, requiresRepo: true, run: () => openCopilotTab('guide') },
   { id: 'ai.ask', title: 'Atlas AI: Ask a Question…', category: 'AI', keywords: 'ask chat question assistant repository', icon: <Sparkles size={15} />, requiresRepo: true, run: () => openCopilotTab('ask') },

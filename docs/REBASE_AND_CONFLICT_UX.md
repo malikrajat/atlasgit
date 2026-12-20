@@ -73,7 +73,7 @@ Git's "rebase current onto X" is presented as **Revise on Top of Another Branch*
 
 | Area | Change |
 |---|---|
-| In-app terminal | Plain interactive shell tabs (`createTerminal`) in the repository folder, per-repository terminal sets, New Terminal button, stop/restart/close tab (never deletes files). Agent sessions remain separate worktree sessions. |
+| In-app terminal | Plain interactive shell tabs (`createTerminal`) in the repository folder, per-repository terminal sets, New Terminal button, stop/restart/close tab (never deletes files). Agent Tideboard runs remain separate worktree-backed run terminals. |
 | Terminal preferences | Terminal shell is honored for plain shells (and non-Windows agent shells); terminal font size, editor tab size/insert-spaces wired to the editor. New Preferences category **Editor & In-App Terminal**. |
 | Notifications | `Notification Position` preference (bottom-right/left, top-right/left) with CSS placement. |
 | Status bar | Optional **Radar summary** showing local WIP count, clickable to Radar. |

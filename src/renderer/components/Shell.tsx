@@ -162,7 +162,7 @@ export function TitleBar() {
     { label: t('Issues'), icon: <CircleDot size={14} />, action: () => s.newTab('issues') },
     { label: t('Repositories & Groups'), icon: <FolderGit2 size={14} />, action: () => s.newTab('repo-management') },
     { label: t('Team & Organization'), icon: <Users size={14} />, action: () => s.newTab('team') },
-    { label: t('Agent Sessions'), icon: <Boxes size={14} />, disabled: !a, action: () => { s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },
+    { label: t('Agent Tideboard'), icon: <Boxes size={14} />, disabled: !a, action: () => { s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },
     { sep: true },
     { label: t('Command Palette'), shortcut: fmtShortcut(shortcuts['app.commandPalette'], 'Ctrl+P'), icon: <Command size={14} />, action: () => s.setCommandPalette(true) },
     { label: t('Preferences…'), icon: <Settings size={14} />, action: () => s.setPreferencesOpen(true, 'General') },

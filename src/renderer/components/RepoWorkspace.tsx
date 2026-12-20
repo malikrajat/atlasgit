@@ -321,8 +321,8 @@ function RepoToolbar({ snap, repoPath, tab }: { snap: RepoSnapshot; repoPath: st
                 <button className="dropdown-row" onClick={() => { closeAll(); s.openCustomModal('submodule-add'); }}><Layers size={14} /><span className="dr-main"><span className="dr-title">Add submodule…</span></span></button>
                 <button className="dropdown-row" onClick={() => { closeAll(); void generateGitignoreAction(); }}><Sparkles size={14} /><span className="dr-main"><span className="dr-title">Generate .gitignore with AI…</span><span className="dr-sub">Detect languages and build tools in this repository</span></span></button>
                 <div className="menu-sep" />
-                <button className="dropdown-row" onClick={() => { closeAll(); s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); }}><Zap size={14} /><span className="dr-main"><span className="dr-title">Agent Sessions</span><span className="dr-sub">Worktrees & coding agents</span></span></button>
-                <button className="dropdown-row" onClick={() => { closeAll(); s.openCustomModal('new-agent'); }}><SquareTerminal size={14} /><span className="dr-main"><span className="dr-title">New Agent Session…</span></span></button>
+                <button className="dropdown-row" onClick={() => { closeAll(); s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); }}><Zap size={14} /><span className="dr-main"><span className="dr-title">Agent Tideboard</span><span className="dr-sub">Worktrees &amp; active agent runs</span></span></button>
+                <button className="dropdown-row" onClick={() => { closeAll(); s.openCustomModal('new-agent'); }}><SquareTerminal size={14} /><span className="dr-main"><span className="dr-title">New Agent Run…</span></span></button>
               </div>
             )}
           </div>
