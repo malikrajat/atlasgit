@@ -1,0 +1,61 @@
+[package]
+name = "atlasgit"
+version = "1.15.0"
+description = "AtlasGit - original open-source visual Git desktop workbench (Rust/Tauri runtime)"
+authors = ["atlasgit Contributors"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "atlasgit_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = { version = "2.12", default-features = false, features = ["json", "tls", "gzip"] }
+rfd = "0.15"
+arboard = "3"
+portable-pty = "0.8"
+base64 = "0.22"
+urlencoding = "2"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sha2 = "0.11"
+getrandom = "0.3"
+chacha20poly1305 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[[test]]
+name = "rebase_helper"
+path = "tests/rebase_helper.rs"
+harness = false
+
+[[test]]
+name = "fake_agent"
+path = "tests/fake_agent.rs"
+harness = false
+
+[[test]]
+name = "rust_core"
+path = "tests/rust_core.rs"
+
+[[test]]
+name = "askpass_helper"
+path = "tests/askpass_helper.rs"
+harness = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

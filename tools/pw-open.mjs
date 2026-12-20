@@ -1,0 +1,20 @@
+﻿import { _electron as electron } from 'playwright';
+import path from 'node:path';
+import fs from 'node:fs';
+const dataDir = path.resolve('.tmp/ui-pw2');
+fs.rmSync(dataDir, { recursive: true, force: true });
+const sample = path.resolve('.tmp/ui-sample');
+const app = await electron.launch({ args: ['.'], env: { ...process.env, ATLAS_DATA_DIR: dataDir } });
+await app.evaluate(({ dialog }, samplePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [samplePath] }); }, sample);
+const page = await app.firstWindow();
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push('CONSOLE ' + m.text()); });
+page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message + '\n' + (e.stack ?? '')));
+await page.waitForSelector('.app-shell', { timeout: 20000 });
+await page.getByRole('button', { name: 'Open Repository' }).first().click();
+try { await page.waitForSelector('.graph-view', { timeout: 20000 }); } catch (e) { console.log('graph wait failed'); }
+await page.waitForTimeout(2500);
+console.log('rows', await page.locator('.graph-row').count(), 'refs', await page.locator('.ref-label').count(), 'files', await page.locator('.file-row').count());
+console.log('errors', errors.slice(0, 10));
+await page.screenshot({ path: '.tmp/screenshots/63-atlas-repo.png' });
+await app.close();

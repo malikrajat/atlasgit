@@ -1,0 +1,7 @@
+{
+  "_readme": "Public OAuth App Client IDs for atlasgit (NOT secrets). Maintainers set these ONCE before building: the values are compiled into the EXE/app installer, so end users never edit this file and never configure anything. Register one OAuth app per provider (see docs/OAUTH_SETUP.md) and paste its public Client ID here; commit it so every clone/fork/CI build works out of the box. NEVER put a client secret in this file. Runtime env overrides (not compiled in): ATLAS_<PROVIDER>_CLIENT_ID (for example ATLAS_GITHUB_CLIENT_ID).",
+  "github": "",
+  "gitlab": "",
+  "github-enterprise": "",
+  "gitlab-self-managed": ""
+}

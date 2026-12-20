@@ -1,0 +1,79 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+/dist/
+/dist-electron/
+/build/
+/release/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Local scratch directories and portable toolchains
+.tmp/
+.tools/
+/.tmp-filelist.txt
+
+# Test and coverage artifacts
+/coverage/
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+*.tsbuildinfo
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Logs and local automation output
+*.log
+@AutomationLog.txt
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local third-party reference research (never commit external product material; keep under .tmp)
+/docs/reference/
+/docs/feature-parity/
+**/reference-archive/
+**/uia-*.txt
+*.asar
+
+# Local archives and installer build artifacts (never commit or publish)
+/_legal_archive/
+**/legal-archive/
+**/legal_archive/
+**/pre-cleanup*
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm

@@ -1,0 +1,357 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowUpRight, CheckCircle2, Clock, ExternalLink, FolderGit2, FolderOpen,
+  GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Search, Star, X,
+} from 'lucide-react';
+import { useApp } from '../store';
+import type { KnownRepo } from '../../shared/types';
+import { GRAPH_PALETTE } from '../../shared/graph';
+import { knownRepoWebLink } from '../../shared/repoUrl';
+import { colorForSeed, relativeTime } from '../utils/format';
+import { analyzeRepo, type RepoInsight } from '../utils/repoActions';
+import { openRepoWebLink } from '../utils/repoBrowser';
+import { pullRepoPath, pushActiveRepo } from '../actions';
+import { Spinner } from './ui';
+
+type HomeFilter = 'attention' | 'all' | 'commit' | 'push' | 'pull' | 'clean';
+
+interface Row {
+  repo: KnownRepo;
+  insight: RepoInsight;
+}
+
+let lastAutoScanAt = 0;
+
+function samePath(a: string, b: string): boolean {
+  return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+}
+
+export function RepoActionCenter() {
+  const s = useApp();
+  const [filter, setFilter] = useState<HomeFilter>('attention');
+  const [search, setSearch] = useState('');
+  const [workspaceFilter, setWorkspaceFilter] = useState('all');
+  const [scanning, setScanning] = useState(false);
+  const [busyKey, setBusyKey] = useState('');
+  const [lastScan, setLastScan] = useState<number | null>(null);
+
+  const scan = async (paths?: string[]): Promise<void> => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      await s.refreshKnownRepos(paths);
+      setLastScan(Date.now());
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (s.knownRepos.length === 0) return;
+    if (Date.now() - lastAutoScanAt < 8000) return;
+    lastAutoScanAt = Date.now();
+    setScanning(true);
+    void s.refreshKnownRepos().finally(() => { setScanning(false); setLastScan(Date.now()); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const rows: Row[] = useMemo(() => s.knownRepos.map((repo) => ({ repo, insight: analyzeRepo(repo) })), [s.knownRepos]);
+
+  const counts = useMemo(() => {
+    const out = { total: rows.length, attention: 0, dirty: 0, push: 0, pull: 0, clean: 0, missing: 0 };
+    for (const { insight } of rows) {
+      if (insight.missing) { out.missing += 1; continue; }
+      if (insight.needsAttention) out.attention += 1;
+      if (insight.dirty) out.dirty += 1;
+      if (insight.unpushed) out.push += 1;
+      if (insight.behind > 0) out.pull += 1;
+      if (!insight.needsAttention) out.clean += 1;
+    }
+    return out;
+  }, [rows]);
+
+  const workspacePaths = useMemo(() => {
+    if (workspaceFilter === 'all') return null;
+    const ws = s.workspaces.find((w) => w.id === workspaceFilter);
+    if (!ws) return null;
+    const paths = new Set(ws.repoPaths.map((p) => p.replace(/\\/g, '/').toLowerCase()));
+    return { id: ws.id, paths };
+  }, [workspaceFilter, s.workspaces]);
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const matchesFilter = (r: Row): boolean => {
+      if (workspacePaths && r.repo.workspaceId !== workspacePaths.id && !workspacePaths.paths.has(r.repo.path.replace(/\\/g, '/').toLowerCase())) return false;
+      if (q) {
+        const hay = `${r.repo.alias ?? ''} ${r.repo.name} ${r.repo.path} ${r.repo.currentBranch ?? ''} ${r.insight.label} ${r.insight.summary}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      switch (filter) {
+        case 'attention': return r.insight.needsAttention;
+        case 'commit': return r.insight.dirty || Boolean(r.insight.operation);
+        case 'push': return r.insight.unpushed;
+        case 'pull': return r.insight.behind > 0;
+        case 'clean': return !r.insight.missing && !r.insight.needsAttention;
+        default: return true;
+      }
+    };
+    return rows
+      .filter(matchesFilter)
+      .sort((a, b) => b.insight.priority - a.insight.priority
+        || (b.repo.lastOpenedAt || 0) - (a.repo.lastOpenedAt || 0)
+        || (a.repo.alias || a.repo.name).localeCompare(b.repo.alias || b.repo.name));
+  }, [rows, filter, search, workspacePaths]);
+
+  const openRepo = async (r: KnownRepo): Promise<void> => {
+    if (r.missing) { s.toast('warning', 'Repository path missing', r.path); return; }
+    await s.openRepo(r.path);
+  };
+
+  const openForCommit = async (r: KnownRepo): Promise<void> => {
+    if (r.missing) return;
+    const snap = await s.openRepo(r.path);
+    if (!snap) return;
+    const st = useApp.getState();
+    st.updateLayout({ rightCollapsed: false });
+    st.selectWip(r.path);
+    window.setTimeout(() => {
+      const el = document.querySelector('.composer-summary') as HTMLInputElement | null;
+      el?.focus();
+    }, 180);
+  };
+
+  const pushRepo = async (r: KnownRepo, label: string): Promise<void> => {
+    const key = `${r.path}|push`;
+    if (busyKey) return;
+    setBusyKey(key);
+    s.setProgress({ taskId: `push-${r.path}`, label: `Pushing ${label}…` });
+    try {
+      const res = await pushActiveRepo({ repoPath: r.path, silent: true });
+      if (res.ok) s.notify('success', `Pushed ${label}`, `${res.branch ?? 'branch'} → ${res.remote ?? 'remote'}`);
+      else s.notify('error', `Push failed — ${label}`, res.error ?? 'Push failed');
+    } finally {
+      s.setProgress({ taskId: `push-${r.path}`, label: '', done: true });
+      await s.refreshKnownRepos([r.path]);
+      setBusyKey('');
+    }
+  };
+
+  const pullRepo = async (r: KnownRepo, label: string): Promise<void> => {
+    const key = `${r.path}|pull`;
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await pullRepoPath(r.path, 'ff');
+    } finally {
+      await s.refreshKnownRepos([r.path]);
+      setBusyKey('');
+    }
+  };
+
+  const toggleBookmark = async (r: KnownRepo): Promise<void> => {
+    try {
+      const list = await window.atlas.repos.update({ path: r.path, bookmark: !r.bookmark });
+      useApp.setState({ knownRepos: list });
+    } catch (err) {
+      s.toast('error', 'Could not update bookmark', (err as { message?: string }).message ?? String(err));
+    }
+  };
+
+  const statCards: { id: HomeFilter; label: string; count: number; tone: string; icon: ReactNode }[] = [
+    { id: 'attention', label: 'Needs attention', count: counts.attention, tone: 'warn', icon: <AlertTriangle size={15} /> },
+    { id: 'commit', label: 'Uncommitted', count: counts.dirty, tone: 'amber', icon: <GitCommitHorizontal size={15} /> },
+    { id: 'push', label: 'To push', count: counts.push, tone: 'green', icon: <ArrowUpFromLine size={15} /> },
+    { id: 'pull', label: 'To pull', count: counts.pull, tone: 'blue', icon: <ArrowDownToLine size={15} /> },
+    { id: 'clean', label: 'Clean', count: counts.clean, tone: 'ok', icon: <CheckCircle2 size={15} /> },
+  ];
+
+  const resetFilters = (): void => { setFilter('all'); setSearch(''); setWorkspaceFilter('all'); };
+
+  const renderRow = ({ repo: r, insight }: Row) => {
+    const label = r.alias || r.name;
+    const color = r.color || colorForSeed(r.name, GRAPH_PALETTE);
+    const workspace = r.workspaceId ? s.workspaces.find((w) => w.id === r.workspaceId) : undefined;
+    const pushBusy = busyKey === `${r.path}|push`;
+    const pullBusy = busyKey === `${r.path}|pull`;
+    const anyBusy = pushBusy || pullBusy;
+    const webLink = knownRepoWebLink(r);
+    const labelTone = insight.missing ? 'red' : insight.operation ? 'red'
+      : insight.label === 'Clean' ? 'green'
+        : insight.unpushed && !insight.dirty ? 'blue'
+          : insight.dirty ? 'amber' : 'amber';
+    // When behind, pull first (pushing a diverged branch fails with non-fast-forward); otherwise
+    // highlight an unpushed-only push. Dirty repos always highlight Commit first.
+    const primaryPush = insight.canPush && !insight.dirty && !insight.operation && insight.behind === 0;
+    const primaryPull = insight.canPull && !insight.dirty && !insight.operation;
+    return (
+      <div key={r.path} className={`home-repo ${insight.needsAttention ? 'attention' : ''} ${insight.missing ? 'missing' : ''}`}>
+        <div className="home-repo-main">
+          <div className="home-repo-title">
+            <span className="color-dot color-dot-d10" style={{ background: color }} />
+            <button className="home-repo-name" onClick={() => void openRepo(r)} title={r.path}>{label}</button>
+            {r.bookmark && <Star size={12} color="var(--tag)" fill="var(--tag)" />}
+            {workspace && <span className="badge blue">{workspace.name}</span>}
+            {!insight.missing && r.currentBranch && <span className="badge"><GitBranch size={10} /> {r.currentBranch}</span>}
+            <span className={`badge ${labelTone}`}>{insight.label}</span>
+            {insight.missing && <span className="badge red">Path missing</span>}
+          </div>
+          <div className="home-repo-summary">{insight.summary}</div>
+          <div className="home-repo-meta">
+            <span className="home-repo-path" title={r.path}><FolderGit2 size={11} /> {r.path}</span>
+            {r.lastOpenedAt > 0 && <span title="Last opened"><Clock size={11} /> {relativeTime(r.lastOpenedAt)}</span>}
+          </div>
+          {(insight.staged > 0 || insight.unstaged > 0 || insight.untracked > 0 || insight.conflicted > 0 || insight.ahead > 0 || insight.behind > 0 || insight.gone) && !insight.missing && (
+            <div className="home-repo-chips">
+              {insight.operation && <span className="badge red"><GitMerge size={10} /> {insight.operation} in progress</span>}
+              {insight.conflicted > 0 && <span className="badge red">{insight.conflicted} conflicted</span>}
+              {insight.staged > 0 && <span className="badge blue"><GitCommitHorizontal size={10} /> {insight.staged} staged</span>}
+              {insight.unstaged > 0 && <span className="badge amber">{insight.unstaged} unstaged</span>}
+              {insight.untracked > 0 && <span className="badge">{insight.untracked} untracked</span>}
+              {insight.ahead > 0 && <span className="badge green"><ArrowUpFromLine size={10} /> {insight.ahead} to push</span>}
+              {insight.unpushed && insight.ahead === 0 && !insight.gone && <span className="badge green">branch not pushed yet</span>}
+              {insight.gone && <span className="badge amber">upstream branch gone</span>}
+              {insight.behind > 0 && <span className="badge amber"><ArrowDownToLine size={10} /> {insight.behind} behind</span>}
+              {insight.detached && <span className="badge amber">detached HEAD</span>}
+            </div>
+          )}
+        </div>
+        <div className="home-repo-actions">
+          {!insight.missing && (
+            <>
+              {insight.operation && (
+                <button className="btn primary sm" onClick={() => void openRepo(r)} title="Open repository to resolve and continue the in-progress operation">
+                  <GitMerge size={12} /> Resolve
+                </button>
+              )}
+              {insight.canCommit && (
+                <button className="btn primary sm" onClick={() => void openForCommit(r)} title={insight.staged > 0 ? 'Open the commit planner for staged changes' : 'Open changes and commit planner; stage files to commit'}>
+                  <GitCommitHorizontal size={12} /> Commit
+                </button>
+              )}
+              {insight.canPush && (
+                <button className={`btn sm ${primaryPush ? 'primary' : ''}`} disabled={anyBusy || insight.behind > 0} onClick={() => void pushRepo(r, label)}
+                  title={insight.behind > 0 ? 'Pull the newer remote commits first, then push' : insight.ahead > 0 ? `Push ${insight.ahead} local commit${insight.ahead === 1 ? '' : 's'} to the remote` : 'Push this branch and set its upstream'}>
+                  {pushBusy ? <Spinner size={11} /> : <ArrowUpFromLine size={12} />} {pushBusy ? 'Pushing…' : insight.ahead > 0 ? `Push ${insight.ahead}` : 'Push'}
+                </button>
+              )}
+              {insight.hasRemote && insight.behind > 0 && !insight.detached && !insight.unborn && (
+                <button className={`btn sm ${primaryPull ? 'primary' : ''}`} disabled={anyBusy || insight.dirty || Boolean(insight.operation)}
+                  title={insight.dirty ? 'Commit or stash local changes before pulling' : `Pull ${insight.behind} incoming commit${insight.behind === 1 ? '' : 's'}`}
+                  onClick={() => void pullRepo(r, label)}>
+                  {pullBusy ? <Spinner size={11} /> : <ArrowDownToLine size={12} />} {pullBusy ? 'Pulling…' : 'Pull'}
+                </button>
+              )}
+              <button className="mini-btn" onClick={() => void openRepo(r)} title="Open repository in a tab">
+                <FolderOpen size={12} /> Open
+              </button>
+            </>
+          )}
+          <button
+            className="icon-btn sm"
+            disabled={!webLink}
+            title={webLink ? `${webLink.label} in browser — ${webLink.url}` : 'Open in browser (no GitHub/GitLab/other remote web URL configured)'}
+            onClick={() => void openRepoWebLink(webLink, label)}
+          >
+            <ExternalLink size={13} />
+          </button>
+          <button className="icon-btn sm" title={r.bookmark ? 'Remove bookmark' : 'Bookmark repository'} onClick={() => void toggleBookmark(r)}>
+            <Star size={13} color={r.bookmark ? 'var(--tag)' : undefined} fill={r.bookmark ? 'var(--tag)' : 'none'} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section className="start-card home-center">
+      <div className="home-center-head">
+        <div>
+          <h2 className="u-m-0">Repository Action Center</h2>
+          <div className="field-hint u-mt-3">
+            Scans all {counts.total} local repositor{counts.total === 1 ? 'y' : 'ies'} and tells you exactly what needs a commit, push, pull or conflict resolution. Local Git only — nothing is uploaded or fetched from remotes.
+          </div>
+        </div>
+        <div className="row u-gap-6">
+          {lastScan && <span className="dim u-fs-11">Scanned {relativeTime(lastScan)}</span>}
+          <button className="btn sm" disabled={scanning} onClick={() => void scan()} title="Re-scan all known repositories">
+            {scanning ? <Spinner size={12} /> : <RefreshCw size={13} />} {scanning ? 'Scanning…' : 'Scan now'}
+          </button>
+        </div>
+      </div>
+
+      <div className="home-stats">
+        {statCards.map((c) => (
+          <button key={c.id} className={`home-stat tone-${c.tone} ${filter === c.id ? 'active' : ''}`} onClick={() => setFilter(c.id)} title={`Show ${c.label.toLowerCase()}`}>
+            <span className="hs-icon">{c.icon}</span>
+            <span className="hs-main">
+              <span className="hs-value">{c.count}</span>
+              <span className="hs-label">{c.label}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="home-toolbar">
+        <div className="commit-search u-flex-1-1-220 u-min-w-190 u-h-32">
+          <Search size={13} color="var(--text-4)" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search repository, branch, status…" className="u-w-100pct" />
+          {search && <button className="icon-btn xs" onClick={() => setSearch('')} title="Clear search"><X size={12} /></button>}
+        </div>
+        <div className="segmented">
+          {([
+            ['attention', `Needs attention (${counts.attention})`],
+            ['all', `All (${counts.total})`],
+            ['clean', `Clean (${counts.clean})`],
+          ] as [HomeFilter, string][]).map(([id, label]) => (
+            <button key={id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}</button>
+          ))}
+        </div>
+        {s.workspaces.length > 0 && (
+          <select className="select u-w-auto u-min-w-140 u-p-6-26-6-8" value={workspaceFilter} onChange={(e) => setWorkspaceFilter(e.target.value)}>
+            <option value="all">All repo groups</option>
+            {s.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.repoPaths.length})</option>)}
+          </select>
+        )}
+        {(search || workspaceFilter !== 'all' || filter === 'pull') && (
+          <button className="mini-btn" onClick={resetFilters}><X size={11} /> Clear</button>
+        )}
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="clean-state u-m-4-0-0">
+          <FolderGit2 size={22} />
+          <strong>No repositories yet</strong>
+          <span>Open, clone or initialize a repository to see its status and next actions here.</span>
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="clean-state u-m-4-0-0">
+          <CheckCircle2 size={22} color="var(--success)" />
+          <strong>{filter === 'attention' ? 'All caught up — nothing needs attention' : filter === 'clean' ? 'No clean repositories yet' : 'No repositories match these filters'}</strong>
+          <span>
+            {filter === 'attention'
+              ? `${counts.total} repositor${counts.total === 1 ? 'y is' : 'ies are'} clean and in sync with their remotes.`
+              : 'Try a different search, repo group or filter.'}
+          </span>
+          <div className="row u-mt-4">
+            <button className="mini-btn accent" onClick={resetFilters}>Show all repositories</button>
+          </div>
+        </div>
+      ) : (
+        <div className="home-repo-list">
+          {shown.map(renderRow)}
+        </div>
+      )}
+
+      {counts.missing > 0 && filter !== 'all' && (
+        <div className="field-hint u-mt-8">
+          {counts.missing} known repositor{counts.missing === 1 ? 'y is' : 'ies are'} missing on disk. Use <button className="link-btn" onClick={() => setFilter('all')}>All</button> to review or remove them from Repository Management.
+        </div>
+      )}
+      <div className="home-center-foot">
+        <span><AlertTriangle size={11} /> Only the current branch is checked. Fetch/pull may reveal more remote commits.</span>
+        <button className="link-btn" onClick={() => s.newTab('repo-management')}>Manage repositories & repo groups <ArrowUpRight size={11} /></button>
+      </div>
+    </section>
+  );
+}

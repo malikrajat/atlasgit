@@ -1,0 +1,15 @@
+﻿import { _electron as electron } from 'playwright';
+import path from 'node:path';
+import fs from 'node:fs';
+const dataDir = path.resolve('.tmp/ui-pw1');
+fs.rmSync(dataDir, { recursive: true, force: true });
+const app = await electron.launch({ args: ['.'], env: { ...process.env, ATLAS_DATA_DIR: dataDir } });
+const page = await app.firstWindow();
+page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text()); });
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+await page.waitForSelector('.app-shell', { timeout: 20000 });
+console.log('title', await page.title());
+console.log('start cards', await page.locator('.start-card').count());
+console.log('size', await page.evaluate(() => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio })));
+await page.screenshot({ path: '.tmp/screenshots/62-pw-start.png' });
+await app.close();

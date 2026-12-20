@@ -1,0 +1,22 @@
+﻿import { _electron as electron } from 'playwright';
+import path from 'node:path';
+import fs from 'node:fs';
+const dataDir = path.resolve('.tmp/ui-layout-data');
+fs.rmSync(dataDir, { recursive: true, force: true });
+const sample = path.resolve('.tmp/ui-sample');
+const app = await electron.launch({ args: ['.'], env: { ...process.env, ATLAS_DATA_DIR: dataDir } });
+await app.evaluate(({ dialog }, samplePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [samplePath] }); }, sample);
+const page = await app.firstWindow();
+page.on('console', (m) => console.log('CONSOLE', m.type(), m.text().slice(0, 300)));
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+await page.waitForSelector('.app-shell');
+console.log('initial layout:', JSON.stringify(await page.evaluate(() => window.atlas.layout.get())).slice(0, 300));
+await page.getByRole('button', { name: 'Open Repository' }).first().click();
+await page.waitForSelector('.graph-row');
+await page.waitForTimeout(1200);
+const lay1 = await page.evaluate(() => window.atlas.layout.get());
+console.log('after open layout:', JSON.stringify({ tabs: lay1.tabs.map(t => [t.kind, t.title]), active: lay1.activeTabId }));
+// try manual set
+const res = await page.evaluate(async (lay) => { try { await window.atlas.layout.set({ ...lay, leftWidth: 333 }); const got = await window.atlas.layout.get(); return { ok: true, lw: got.leftWidth }; } catch (e) { return { ok: false, err: String(e) }; } }, lay1);
+console.log('manual set:', res);
+await app.close();
