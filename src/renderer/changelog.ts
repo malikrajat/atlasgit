@@ -12,6 +12,15 @@ export interface ChangelogRelease {
  */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.16.0',
+    date: '2026-12-22',
+    title: 'Steady References list on hover',
+    highlights: [
+      'Fixed the References list flicker: hovering a local branch or remote row no longer changes its height or shifts the rows below up and down.',
+      'Hover actions (Pin and open remote link) now stay in reserved row space and ahead/behind badges remain visible, so branch names no longer reflow when the pointer moves across the list.',
+    ],
+  },
+  {
     version: '1.15.0',
     date: '2026-12-20',
     title: 'Atlas AI, fresh studio palette and a clearer lane map',

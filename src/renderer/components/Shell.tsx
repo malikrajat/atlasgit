@@ -394,7 +394,7 @@ export function StatusBar() {
       </div>
       <button className="sb-btn accent-text" onClick={() => s.setPreferencesOpen(true, 'About')} title={t('About AtlasGit')}><CircleHelp size={13} /> {t('Support')}</button>
       <span className="sb-badge"><BrandMark size={11} /> {t('OPEN SOURCE')}</span>
-      <span className="dim">v{s.bootInfo?.appVersion ?? '1.15.0'}</span>
+      <span className="dim">v{s.bootInfo?.appVersion ?? '1.16.0'}</span>
     </div>
   );
 }

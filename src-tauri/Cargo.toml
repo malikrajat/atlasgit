@@ -1,6 +1,6 @@
 [package]
 name = "atlasgit"
-version = "1.15.0"
+version = "1.16.0"
 description = "AtlasGit - original open-source visual Git desktop workbench (Rust/Tauri runtime)"
 authors = ["atlasgit Contributors"]
 license = "MIT"

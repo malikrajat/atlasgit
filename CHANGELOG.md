@@ -3,6 +3,12 @@
 All notable changes to atlasgit are documented in this file. The in-app
 **About → Release history** section renders the same release entries.
 
+## v1.16.0 — 2026-12-22
+**Steady References list on hover**
+
+- Fixed the References list flicker: hovering a local branch or remote row no longer changes its height or shifts the rows below up and down.
+- Hover actions (Pin and open remote link) now stay in reserved row space and ahead/behind badges remain visible, so branch names no longer reflow when the pointer moves across the list.
+
 ## v1.15.0 — 2026-12-20
 **Atlas AI, fresh studio palette and a clearer lane map**
 

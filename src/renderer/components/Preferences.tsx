@@ -309,7 +309,7 @@ export function Preferences() {
 }
 
 function bootInfoVersion(): string {
-  return useApp.getState().bootInfo?.appVersion ?? '1.15.0';
+  return useApp.getState().bootInfo?.appVersion ?? '1.16.0';
 }
 
 // ======================= General =======================
@@ -1926,7 +1926,7 @@ function AboutSection() {
   return (
     <>
       <h2>About AtlasGit</h2>
-      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '1.15.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
+      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '1.16.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
       <div className="card u-max-w-760">
         <div className="row u-ai-flex-start u-gap-14">
           <BrandMark size={44} />
@@ -1936,7 +1936,7 @@ function AboutSection() {
           </div>
         </div>
         <div className="kv-grid u-grid-cols-150-1fr u-mt-14">
-          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '1.15.0'}</div>
+          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '1.16.0'}</div>
           <div className="kv-label">License</div><div>MIT (open source)</div>
           <div className="kv-label">Git executable</div><div className="mono u-fs-11-5">{boot?.gitPath ?? 'git'} — {boot?.gitVersion || 'not detected'}</div>
           <div className="kv-label">Platform</div><div>{boot?.platform} · Tauri 2 · {navigator.userAgent.includes('Edg/') ? 'WebView2' : 'WebView'}</div>
