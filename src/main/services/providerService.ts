@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  CreateIssueInput, CreatePullRequestInput, ProviderCallMap, ProviderConfig, ProviderKind, ProviderRepository, PullRequest, PullRequestComment, PullRequestDetails, PullRequestReview,
+  CreateIssueInput, CreatePullRequestInput, ProviderCallMap, ProviderConfig, ProviderKind, ProviderRepository, PullRequest, PullRequestComment, PullRequestDetails, PullRequestOptions, PullRequestReview,
 } from '../../shared/types';
 import { PROVIDER_META } from '../../shared/defaults';
 import type { Store } from '../db/store';
@@ -153,6 +153,12 @@ export class ProviderService {
         return (await this.call(String(args.id), (a, c) => a.getPullRequest(c, String(args.repoFullName), Number(args.number)))) as ProviderCallMap[A]['result'];
       case 'createPullRequest':
         return (await this.call(String(args.id), (a, c) => a.createPullRequest(c, args.input as CreatePullRequestInput))) as ProviderCallMap[A]['result'];
+      case 'getPullRequestOptions':
+        return (await this.call(String(args.id), async (a, c) => {
+          if (a.getPullRequestOptions) return a.getPullRequestOptions(c, String(args.repoFullName));
+          const empty: PullRequestOptions = { users: [], labels: [], milestones: [], projects: [], issues: [] };
+          return empty;
+        })) as ProviderCallMap[A]['result'];
       case 'commentPullRequest':
         return (await this.call(String(args.id), (a, c) => a.commentPullRequest(c, String(args.repoFullName), Number(args.number), String(args.body)))) as ProviderCallMap[A]['result'];
       case 'reviewPullRequest':

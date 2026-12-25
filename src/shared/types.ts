@@ -987,6 +987,52 @@ export interface PullRequestReview {
   submittedAt?: string;
 }
 
+export interface PullRequestUserOption {
+  login: string;
+  name?: string;
+  avatarUrl?: string;
+}
+
+export interface PullRequestLabelOption {
+  name: string;
+  color?: string;
+  description?: string;
+}
+
+export interface PullRequestMilestoneOption {
+  number: number;
+  title: string;
+  state?: string;
+}
+
+export interface PullRequestProjectOption {
+  id: string;
+  name: string;
+  number?: number;
+  kind?: 'classic' | 'v2';
+  columnId?: string;
+  columns?: { id: string; name: string }[];
+}
+
+export interface PullRequestIssueOption {
+  number: number;
+  title: string;
+}
+
+export interface PullRequestOptions {
+  users: PullRequestUserOption[];
+  labels: PullRequestLabelOption[];
+  milestones: PullRequestMilestoneOption[];
+  projects: PullRequestProjectOption[];
+  issues: PullRequestIssueOption[];
+}
+
+export interface PullRequestProjectSelection {
+  id: string;
+  kind?: 'classic' | 'v2';
+  columnId?: string;
+}
+
 export interface CreatePullRequestInput {
   repoFullName: string;
   title: string;
@@ -995,6 +1041,11 @@ export interface CreatePullRequestInput {
   targetBranch: string;
   draft?: boolean;
   reviewers?: string[];
+  assignees?: string[];
+  labels?: string[];
+  milestone?: number | null;
+  projects?: PullRequestProjectSelection[];
+  linkedIssue?: number | null;
 }
 
 export interface Issue {
@@ -1034,6 +1085,7 @@ export interface ProviderCallMap {
   listPullRequests: { args: { id: string; repoFullName?: string; state?: string; search?: string }; result: PullRequest[] };
   getPullRequest: { args: { id: string; repoFullName: string; number: number }; result: PullRequestDetails };
   createPullRequest: { args: { id: string; input: CreatePullRequestInput }; result: PullRequest };
+  getPullRequestOptions: { args: { id: string; repoFullName: string }; result: PullRequestOptions };
   commentPullRequest: { args: { id: string; repoFullName: string; number: number; body: string }; result: PullRequestComment };
   reviewPullRequest: { args: { id: string; repoFullName: string; number: number; event: 'approve' | 'request-changes' | 'comment'; body?: string }; result: PullRequestReview };
   mergePullRequest: { args: { id: string; repoFullName: string; number: number; method?: 'merge' | 'squash' | 'rebase' }; result: { merged: boolean; message: string } };

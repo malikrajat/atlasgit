@@ -644,3 +644,143 @@ fn azure_devops_adapter_flow_with_mock_server() {
     let bad_key = providers.invoke("updateIssueStatus", &json!({ "id": id, "issueKey": "not-a-number", "status": "Closed", "project": "Proj" }));
     assert!(bad_key.is_err());
 }
+
+// =====================================================================================
+// GitHub pull request metadata (reviewers, assignees, labels, milestones, projects, development issue)
+// =====================================================================================
+#[test]
+fn github_pr_metadata_flow_with_mock_server() {
+    let server = MockServer::start(|req| {
+        let path = req.path.split('?').next().unwrap_or("").to_string();
+        let m = req.method.as_str();
+        let p = path.as_str();
+        let host = req.headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.clone()).unwrap_or_default();
+        match (m, p) {
+            ("GET", "/api/user") => (200, json!({ "login": "tester", "id": 1 }).to_string()),
+            ("GET", "/api/repos/acme/app/assignees") => (200, json!([
+                { "login": "alice", "avatar_url": "https://avatar/alice" }
+            ]).to_string()),
+            ("GET", "/api/repos/acme/app/collaborators") => (200, json!([
+                { "login": "alice", "avatar_url": "https://avatar/alice" },
+                { "login": "bob", "avatar_url": "https://avatar/bob" }
+            ]).to_string()),
+            ("GET", "/api/repos/acme/app/labels") => (200, json!([
+                { "name": "bug", "color": "ff0000", "description": "Something broken" },
+                { "name": "enhancement", "color": "00ff00", "description": "" }
+            ]).to_string()),
+            ("GET", "/api/repos/acme/app/milestones") => (200, json!([
+                { "number": 2, "title": "v1.0", "state": "open" }
+            ]).to_string()),
+            ("GET", "/api/repos/acme/app/issues") => (200, json!([
+                { "number": 5, "title": "Fix login bug" },
+                { "number": 6, "title": "Open PR", "pull_request": { "url": "x" } }
+            ]).to_string()),
+            ("POST", "/api/graphql") => {
+                let body = req.json();
+                let query = body["query"].as_str().unwrap_or("");
+                if query.contains("addProjectV2ItemById") {
+                    (200, json!({ "data": { "addProjectV2ItemById": { "item": { "id": "PVTI_1" } } } }).to_string())
+                } else {
+                    (200, json!({ "data": { "repository": { "projectsV2": { "nodes": [
+                        { "id": "PVT_1", "title": "Roadmap", "number": 3, "closed": false },
+                        { "id": "PVT_2", "title": "Old", "number": 1, "closed": true }
+                    ] } } } }).to_string())
+                }
+            }
+            ("GET", "/api/repos/acme/app/projects") => (200, json!([
+                { "id": 123, "name": "Classic Board", "number": 4, "columns_url": format!("http://{host}/api/projects/123/columns") }
+            ]).to_string()),
+            ("GET", "/api/projects/123/columns") => (200, json!([
+                { "id": 12, "name": "In progress" },
+                { "id": 11, "name": "Todo" }
+            ]).to_string()),
+            ("POST", "/api/repos/acme/app/pulls") => {
+                if req.json()["title"] == "Invalid PR" {
+                    (422, json!({
+                        "message": "Validation Failed",
+                        "errors": [{ "resource": "PullRequest", "code": "custom", "field": "head", "message": "head branch was not found in the repository" }]
+                    }).to_string())
+                } else {
+                    (200, json!({
+                        "id": 9001, "node_id": "PR_kwDO", "number": 8, "title": "New feature", "body": "Body text\n\nCloses #5",
+                        "state": "open", "draft": false, "user": { "login": "tester" },
+                        "head": { "ref": "feature/x", "sha": "srcsha" }, "base": { "ref": "main", "sha": "dstsha" },
+                        "html_url": "https://github.com/acme/app/pull/8",
+                        "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+                        "mergeable": true, "labels": [], "assignees": [], "requested_reviewers": []
+                    }).to_string())
+                }
+            }
+            ("POST", "/api/repos/acme/app/pulls/8/requested_reviewers") => (200, "{}".to_string()),
+            ("POST", "/api/repos/acme/app/issues/8/assignees") => (200, "{}".to_string()),
+            ("POST", "/api/repos/acme/app/issues/8/labels") => (200, "[]".to_string()),
+            ("PATCH", "/api/repos/acme/app/issues/8") => (200, "{}".to_string()),
+            ("POST", "/api/projects/columns/11/cards") => (201, "{}".to_string()),
+            _ => (404, json!({ "message": format!("no mock route for {m} {}", req.path) }).to_string()),
+        }
+    });
+
+    let (providers, _store) = make_providers("github-pr-meta");
+    let saved = providers.invoke("saveConfig", &json!({
+        "kind": "github", "label": "GitHub", "baseUrl": server.url("/api"), "token": "ghp_test_token"
+    })).unwrap();
+    let id = saved["id"].as_str().unwrap().to_string();
+    let tested = providers.invoke("testConnection", &json!({ "id": id })).unwrap();
+    assert_eq!(tested["ok"], true, "test: {tested}");
+
+    let opts = providers.invoke("getPullRequestOptions", &json!({ "id": id, "repoFullName": "acme/app" })).unwrap();
+    let logins: Vec<&str> = opts["users"].as_array().unwrap().iter().filter_map(|u| u["login"].as_str()).collect();
+    assert_eq!(logins, vec!["alice", "bob"], "users: {}", opts["users"]);
+    assert_eq!(opts["labels"].as_array().unwrap().len(), 2);
+    assert_eq!(opts["labels"][0]["name"], "bug");
+    assert_eq!(opts["milestones"][0]["number"], 2);
+    assert_eq!(opts["milestones"][0]["title"], "v1.0");
+    assert_eq!(opts["issues"].as_array().unwrap().len(), 1, "issues: {}", opts["issues"]);
+    assert_eq!(opts["issues"][0]["number"], 5);
+    let projects = opts["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "projects: {}", opts["projects"]);
+    assert_eq!(projects[0]["id"], "PVT_1");
+    assert_eq!(projects[0]["kind"], "v2");
+    assert_eq!(projects[1]["id"], "123");
+    assert_eq!(projects[1]["kind"], "classic");
+    assert_eq!(projects[1]["columnId"], "11");
+
+    let created = providers.invoke("createPullRequest", &json!({ "id": id, "input": {
+        "repoFullName": "acme/app", "title": "New feature", "description": "Body text",
+        "sourceBranch": "feature/x", "targetBranch": "main", "draft": false,
+        "reviewers": ["bob"], "assignees": ["alice"], "labels": ["bug"], "milestone": 2,
+        "projects": [
+            { "id": "PVT_1", "kind": "v2" },
+            { "id": "123", "kind": "classic", "columnId": "11" }
+        ],
+        "linkedIssue": 5
+    }})).unwrap();
+    assert_eq!(created["number"], 8);
+    assert_eq!(created["repoFullName"], "acme/app");
+
+    let create_req = server.requests_matching("POST", "/api/repos/acme/app/pulls").into_iter().find(|r| r.path.ends_with("/pulls")).unwrap();
+    let create_body = create_req.json();
+    assert_eq!(create_body["title"], "New feature");
+    assert_eq!(create_body["body"], "Body text\n\nCloses #5");
+    let review_req = server.requests_matching("POST", "/pulls/8/requested_reviewers").pop().unwrap();
+    assert_eq!(review_req.json()["reviewers"], json!(["bob"]));
+    let assignee_req = server.requests_matching("POST", "/issues/8/assignees").pop().unwrap();
+    assert_eq!(assignee_req.json()["assignees"], json!(["alice"]));
+    let label_req = server.requests_matching("POST", "/issues/8/labels").pop().unwrap();
+    assert_eq!(label_req.json()["labels"], json!(["bug"]));
+    let milestone_req = server.requests_matching("PATCH", "/issues/8").pop().unwrap();
+    assert_eq!(milestone_req.json()["milestone"], 2);
+    let graphql_reqs = server.requests_matching("POST", "/api/graphql");
+    let mutation = graphql_reqs.iter().find(|r| r.json()["query"].as_str().unwrap_or("").contains("addProjectV2ItemById")).unwrap();
+    assert_eq!(mutation.json()["variables"], json!({ "project": "PVT_1", "content": "PR_kwDO" }));
+    let card_req = server.requests_matching("POST", "/projects/columns/11/cards").pop().unwrap();
+    assert_eq!(card_req.json()["content_id"], 9001);
+    assert_eq!(card_req.json()["content_type"], "PullRequest");
+
+    let err = providers.invoke("createPullRequest", &json!({ "id": id, "input": {
+        "repoFullName": "acme/app", "title": "Invalid PR", "description": "",
+        "sourceBranch": "not-pushed", "targetBranch": "main"
+    }})).unwrap_err();
+    assert!(err.contains("head branch was not found in the repository"), "err: {err}");
+    assert!(err.contains("source branch \"not-pushed\" is pushed"), "err: {err}");
+}

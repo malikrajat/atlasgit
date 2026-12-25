@@ -13,7 +13,7 @@ import { repoWebLinkFromRemotes } from '../../shared/repoUrl';
 import { colorForSeed, relativeTime } from '../utils/format';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import {
-  addRemoteAction, changelogAction, checkoutBranchAction, createBranchAction, createTagAction, createWorktreeAction, fetchActiveRepo, generateGitignoreAction, openInteractiveRebase, openRebaseWizard,
+  addRemoteAction, changelogAction, checkoutBranchAction, createBranchAction, createTagAction, createWorktreeAction, fetchActiveRepo, generateGitignoreAction, openInteractiveRebase, openPullRequestsForRepo, openRebaseWizard,
   prePushReviewAction, pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, repoBriefAction, runMaintenanceAction, showRepoInfoAction, stashApplyAction, stashPushAction, standupSummaryAction, suggestBranchNameAction, undoActive,
 } from '../actions';
 import { GraphView } from './GraphView';
@@ -204,6 +204,13 @@ function RepoToolbar({ snap, repoPath, tab }: { snap: RepoSnapshot; repoPath: st
                 <span className="dr-main">
                   <span className="dr-title">{webLink ? webLink.label.replace(/^Open /, 'Open repository ') : 'Open repository in browser'}</span>
                   <span className="dr-sub">{webLink ? webLink.url : 'No remote web URL configured'}</span>
+                </span>
+              </button>
+              <button className="dropdown-row" onClick={() => { closeAll(); openPullRequestsForRepo(repoPath); }}>
+                <GitPullRequest size={14} />
+                <span className="dr-main">
+                  <span className="dr-title">Pull requests for this repository</span>
+                  <span className="dr-sub">Open PRs scoped to {snap.name}</span>
                 </span>
               </button>
               <div className="menu-sep" />

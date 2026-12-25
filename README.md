@@ -85,6 +85,7 @@ Defaults: enabled, every **6 hours** (plus shortly after startup when due), rete
 - [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) — verification limits and residual risks
 - [docs/GIT_OPERATIONS.md](docs/GIT_OPERATIONS.md) — Git command coverage
 - [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) — providers, OAuth and token handling
+- [docs/PROVIDER_FEATURE_GAPS.md](docs/PROVIDER_FEATURE_GAPS.md) — GitHub and Bitbucket feature-gap checklist compared with AtlasGit
 - [docs/AI_FEATURES.md](docs/AI_FEATURES.md) — Atlas AI features and privacy controls
 - [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) — test coverage
 - [docs/LOCALIZATION_AND_NOTIFICATIONS.md](docs/LOCALIZATION_AND_NOTIFICATIONS.md) — languages and notifications

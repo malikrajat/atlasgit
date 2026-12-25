@@ -11,7 +11,7 @@ import { repoWebLinkFromRemotes } from '../shared/repoUrl';
 import { openRepoWebLink } from './utils/repoBrowser';
 import {
   activeRepo, addRemoteAction, applyPatchAction, autoResolveConflictsAction, bisectFlow, changelogAction, checkoutBranchAction, composeCommitsAction, continueOperationAction,
-  createBranchAction, createPatchAction, createTagAction, createWorktreeAction, dropCommitAction, explainAction, fetchActiveRepo, generateGitignoreAction, openCopilotTab, openInteractiveRebase, openRebaseWizard,
+  createBranchAction, createPatchAction, createTagAction, createWorktreeAction, dropCommitAction, explainAction, fetchActiveRepo, generateGitignoreAction, openCopilotTab, openInteractiveRebase, openPullRequestsForRepo, openRebaseWizard,
   openTerminalTab, preCommitReviewAction, prePushReviewAction, repoBriefAction, standupSummaryAction,
   pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, runMaintenanceAction, showRepoInfoAction, skipOperationAction, abortOperationAction,
   stashApplyAction, stashPushAction, stashWithAiMessageAction, suggestBranchNameAction, undoActive,
@@ -54,7 +54,8 @@ export const COMMANDS: CommandDef[] = [
   // Navigation
   { id: 'view.radar', title: 'Open Radar', category: 'Navigate', icon: <Radar size={15} />, run: () => useApp.getState().newTab('radar') },
   { id: 'view.repoManagement', title: 'Open Repository Management', category: 'Navigate', keywords: 'repo groups repos repositories', icon: <FolderGit2 size={15} />, run: () => useApp.getState().newTab('repo-management') },
-  { id: 'nav.pullRequests', title: 'Open Pull Requests', category: 'Navigate', icon: <GitPullRequest size={15} />, run: () => useApp.getState().newTab('pull-requests') },
+  { id: 'nav.pullRequestsRepo', title: 'Open Pull Requests for This Repository', category: 'Navigate', keywords: 'pr review merge current repo', icon: <GitPullRequest size={15} />, requiresRepo: true, run: () => openPullRequestsForRepo() },
+  { id: 'nav.pullRequests', title: 'Open All Pull Requests', category: 'Navigate', keywords: 'pr review merge open all repositories integrations', icon: <GitPullRequest size={15} />, run: () => useApp.getState().newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } }) },
   { id: 'nav.issues', title: 'Open Issues', category: 'Navigate', icon: <CircleDot size={15} />, run: () => useApp.getState().newTab('issues') },
   { id: 'nav.team', title: 'Open Team & Organization', category: 'Navigate', keywords: 'server sso audit analytics policies', icon: <Users size={15} />, run: () => useApp.getState().newTab('team') },
   { id: 'nav.agents', title: 'Show Agent Tideboard in Left Panel', category: 'Navigate', icon: <Boxes size={15} />, requiresRepo: true, run: () => { const s = useApp.getState(); s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },

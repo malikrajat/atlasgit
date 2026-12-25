@@ -1,6 +1,6 @@
 import type {
   CreateIssueInput, CreatePullRequestInput, Issue, ProviderConfig, ProviderRepository, PullRequest, PullRequestComment,
-  PullRequestDetails, PullRequestReview,
+  PullRequestDetails, PullRequestOptions, PullRequestReview,
 } from '../../../shared/types';
 
 export class ProviderError extends Error {
@@ -22,6 +22,7 @@ export interface ProviderAdapter {
   listPullRequests(ctx: ProviderContext, opts: { repoFullName?: string; state?: string; search?: string }): Promise<PullRequest[]>;
   getPullRequest(ctx: ProviderContext, repoFullName: string, number: number): Promise<PullRequestDetails>;
   createPullRequest(ctx: ProviderContext, input: CreatePullRequestInput): Promise<PullRequest>;
+  getPullRequestOptions?(ctx: ProviderContext, repoFullName: string): Promise<PullRequestOptions>;
   commentPullRequest(ctx: ProviderContext, repoFullName: string, number: number, body: string): Promise<PullRequestComment>;
   reviewPullRequest(ctx: ProviderContext, repoFullName: string, number: number, event: 'approve' | 'request-changes' | 'comment', body?: string): Promise<PullRequestReview>;
   mergePullRequest(ctx: ProviderContext, repoFullName: string, number: number, method?: 'merge' | 'squash' | 'rebase'): Promise<{ merged: boolean; message: string }>;

@@ -181,7 +181,7 @@ export const AGENT_LABELS: Record<string, { label: string; executable: string; i
 };
 
 export const PROVIDER_META: Record<string, { label: string; category: 'hosting' | 'issues'; baseUrl: string; tokenLabel: string; tokenHint: string; needsBaseUrl?: boolean }> = {
-  github: { label: 'GitHub', category: 'hosting', baseUrl: 'https://api.github.com', tokenLabel: 'Personal access token', tokenHint: 'ghp_… or github_pat_… (repo, read:user, read:org scopes)' },
+  github: { label: 'GitHub', category: 'hosting', baseUrl: 'https://api.github.com', tokenLabel: 'Personal access token', tokenHint: 'ghp_… or github_pat_… (repo, read:user, read:org; add project for Projects)' },
   'github-enterprise': { label: 'GitHub Enterprise Server', category: 'hosting', baseUrl: 'https://github.example.com/api/v3', tokenLabel: 'Personal access token', tokenHint: 'Token from your GitHub Enterprise instance', needsBaseUrl: true },
   gitlab: { label: 'GitLab', category: 'hosting', baseUrl: 'https://gitlab.com/api/v4', tokenLabel: 'Personal access token', tokenHint: 'glpat-… (api, read_user, read_repository)' },
   'gitlab-self-managed': { label: 'GitLab Self-Managed', category: 'hosting', baseUrl: 'https://gitlab.example.com/api/v4', tokenLabel: 'Personal access token', tokenHint: 'glpat-… from your GitLab instance', needsBaseUrl: true },

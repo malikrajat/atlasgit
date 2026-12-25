@@ -68,7 +68,7 @@ export function DialogHost() {
       }
     };
     return (
-      <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) finish(false); }}>
+      <div className="modal-backdrop dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) finish(false); }}>
         <div className="modal sm fade-in" role="alertdialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
           <div className="modal-head">
             <span style={{ color: spec.danger ? 'var(--danger)' : 'var(--warning)', display: 'inline-flex' }}><AlertTriangle size={20} /></span>
@@ -142,7 +142,7 @@ export function DialogHost() {
   let firstAssigned = false;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) finish(null); }}>
+    <div className="modal-backdrop dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) finish(null); }}>
       <div className={`modal ${spec.size && spec.size !== 'md' ? spec.size : ''} fade-in`} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{spec.title}</h2>

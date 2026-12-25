@@ -2,6 +2,8 @@ import type { AiFeature, BranchInfo, CopilotCommandPlan, CopilotCommandStep, Dif
 import { useApp } from './store';
 import { errText, shortSha } from './store';
 import { t } from './i18n';
+import { PROVIDER_META } from '../shared/defaults';
+import { prScopeFromRemotes, prScopeFromRemoteUrl, selectHostingProvider, type PrScope } from '../shared/prScope';
 
 export function activeRepo(): { repoPath: string; snap: RepoSnapshot; tab: TabState } | null {
   const s = useApp.getState();
@@ -406,15 +408,59 @@ export async function dropCommitAction(sha: string, subject?: string): Promise<v
   void ok;
 }
 
-/** Opens the Create Pull Request dialog prefilled for a branch. */
+function repoPullRequestScope(repoPath: string, snap?: RepoSnapshot | null): PrScope | null {
+  const s = useApp.getState();
+  const effectiveSnap = snap ?? s.repoStates[repoPath];
+  if (effectiveSnap?.remotes?.length) {
+    const scoped = prScopeFromRemotes(effectiveSnap.remotes);
+    if (scoped) return scoped;
+  }
+  const known = s.knownRepos.find((r) => r.path.toLowerCase() === repoPath.toLowerCase());
+  return known?.remoteUrl ? prScopeFromRemoteUrl(known.remoteUrl) : null;
+}
+
+/** Opens the Pull Requests tab scoped to a local repository (auto-detected from its remote). */
+export function openPullRequestsForRepo(repoPath?: string): void {
+  const s = useApp.getState();
+  const a = activeRepo();
+  const targetPath = repoPath || a?.repoPath || '';
+  const snap = targetPath ? (s.repoStates[targetPath] ?? (a?.repoPath === targetPath ? a.snap : undefined)) : undefined;
+  const scope = targetPath ? repoPullRequestScope(targetPath, snap) : null;
+  if (!targetPath) {
+    s.newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } });
+    return;
+  }
+  const hosting = s.providers.filter((p) => PROVIDER_META[p.kind]?.category === 'hosting');
+  const provider = scope ? selectHostingProvider(hosting, { link: scope }) : undefined;
+  const known = s.knownRepos.find((r) => r.path.toLowerCase() === targetPath.toLowerCase());
+  const label = snap?.name || known?.name || targetPath.split(/[\\/]/).filter(Boolean).pop() || 'repository';
+  s.newTab('pull-requests', {
+    title: `PRs · ${label}`,
+    data: {
+      scoped: true,
+      repoPath: targetPath,
+      repoFullName: scope?.repoFullName ?? '',
+      repoLabel: scope?.repoFullName || label,
+      providerId: provider?.id,
+    },
+  });
+}
+
+/** Opens the Create Pull Request dialog prefilled for a branch in the active repository. */
 export function createPullRequestFromBranch(sourceBranch?: string): void {
   const a = requireRepo();
   if (!a) return;
   const s = useApp.getState();
-  const current = a.snap.head.branch ?? '';
-  const source = sourceBranch || current;
-  const target = s.prefs.defaultBranch || (source === 'main' ? 'master' : 'main');
-  s.openCustomModal('pr-create', { sourceBranch: source, targetBranch: target });
+  const source = sourceBranch || a.snap.head.branch || '';
+  const scope = repoPullRequestScope(a.repoPath, a.snap);
+  const hosting = s.providers.filter((p) => PROVIDER_META[p.kind]?.category === 'hosting');
+  const provider = scope ? selectHostingProvider(hosting, { link: scope }) : undefined;
+  s.openCustomModal('pr-create', {
+    repoPath: a.repoPath,
+    repoFullName: scope?.repoFullName,
+    providerId: provider?.id,
+    sourceBranch: source,
+  });
 }
 
 export async function autoResolveConflictsAction(strategy: 'safe' | 'ours' | 'theirs' | 'both' = 'safe'): Promise<void> {

@@ -6,17 +6,18 @@ import {
 } from 'lucide-react';
 import { t } from '../i18n';
 import { useApp, shortSha } from '../store';
-import { AGENT_LABELS } from '../../shared/defaults';
+import { AGENT_LABELS, PROVIDER_META } from '../../shared/defaults';
 import { APP_CONFIG } from '../../shared/config';
 import { GRAPH_PALETTE as PALETTE } from '../../shared/graph';
 import { repoWebLink } from '../../shared/repoUrl';
+import { prScopeFromRemotes, selectHostingProvider } from '../../shared/prScope';
 import type { BranchInfo, RepoSnapshot, StashInfo, TagInfo, WorktreeInfo } from '../../shared/types';
 import { colorForSeed, relativeTime } from '../utils/format';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import {
   activeRepo, addRemoteAction, checkoutBranchAction, cherryPickAction, createBranchAction, createPatchAction, createPullRequestFromBranch, createTagAction,
   createWorktreeAction, deleteBranchAction, deleteTagAction, editRemoteUrlAction, explainAction, fetchActiveRepo, mergeBranchAction,
-  openInteractiveRebase, rebaseOntoAction, refreshActiveRepo, removeRemoteAction, removeWorktreeAction, renameBranchAction,
+  openInteractiveRebase, openPullRequestsForRepo, rebaseOntoAction, refreshActiveRepo, removeRemoteAction, removeWorktreeAction, renameBranchAction,
   requireRepo, resetAction, revertCommitAction, setUpstreamAction, stashApplyAction, stashBranchAction, stashDropAction, stashPushAction,
 } from '../actions';
 import type { ContextItem } from './ContextMenu';
@@ -457,10 +458,11 @@ export function LeftPanel() {
   }
 
   const quickLinks = [
-    { label: 'Pull Requests', icon: <GitPullRequest size={13} />, onClick: () => s.newTab('pull-requests'), count: undefined as number | undefined },
-    { label: 'Issues', icon: <CircleDot size={13} />, onClick: () => s.newTab('issues'), count: undefined },
-    { label: 'Repo Groups & Repos', icon: <FolderGit2 size={13} />, onClick: () => s.newTab('repo-management'), count: s.workspaces.length || undefined },
-    { label: 'Team & Organization', icon: <Users size={13} />, onClick: () => s.newTab('team'), count: undefined },
+    { label: 'Pull Requests', icon: <GitPullRequest size={13} />, sub: 'this repository', title: `Open pull requests in ${snap.name}`, onClick: () => openPullRequestsForRepo(repoPath), count: undefined as number | undefined },
+    { label: 'All Pull Requests', icon: <GitPullRequest size={13} />, sub: 'all repositories', title: 'Open pull requests across all repositories and connected integrations', onClick: () => s.newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } }), count: undefined },
+    { label: 'Issues', icon: <CircleDot size={13} />, title: 'Open issues', onClick: () => s.newTab('issues'), count: undefined },
+    { label: 'Repo Groups & Repos', icon: <FolderGit2 size={13} />, title: 'Open repository management', onClick: () => s.newTab('repo-management'), count: s.workspaces.length || undefined },
+    { label: 'Team & Organization', icon: <Users size={13} />, title: 'Open Team & Organization', onClick: () => s.newTab('team'), count: undefined },
   ];
 
   const repoAgents = s.agentSessions.filter((x) => !x.isTerminal && x.repoPath.toLowerCase() === repoPath.toLowerCase());
@@ -511,9 +513,9 @@ export function LeftPanel() {
               <div className="left-section-head u-cursor-default"><span className="ls-name u-pl-19">Integrations</span></div>
               <div className="left-section-body">
                 {quickLinks.map((q) => (
-                  <button key={q.label} className="left-row" onClick={q.onClick}>
+                  <button key={q.label} className="left-row" onClick={q.onClick} title={q.title}>
                     <span className="lr-icon">{q.icon}</span><span className="lr-name">{q.label}</span>
-                    {q.count !== undefined && <span className="lr-sub">{q.count}</span>}
+                    {q.sub ? <span className="lr-sub">{q.sub}</span> : q.count !== undefined && <span className="lr-sub">{q.count}</span>}
                   </button>
                 ))}
               </div>
@@ -739,14 +741,18 @@ async function pushSession(sess: import('../../shared/types').AgentSession): Pro
 
 async function prFromSession(sess: import('../../shared/types').AgentSession): Promise<void> {
   const s = useApp.getState();
-  let suggestRepo = '';
-  try {
-    const snap = await window.atlas.git.invoke(sess.worktreePath, 'getState', undefined);
-    const url = snap.remotes.find((r) => r.name === 'origin')?.fetchUrl ?? snap.remotes[0]?.fetchUrl ?? '';
-    const m = /github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?$/i.exec(url) || /gitlab[^:]*[:/](.+?)\/([^/]+?)(?:\.git)?$/i.exec(url);
-    if (m) suggestRepo = `${m[1]}/${m[2]}`;
-  } catch { /* ignore */ }
-  s.openCustomModal('pr-create', { sourceBranch: sess.branch, targetBranch: sess.baseBranch, repoFullName: suggestRepo });
+  let snap: RepoSnapshot | null = null;
+  try { snap = await window.atlas.git.invoke(sess.worktreePath, 'getState', undefined); } catch { /* ignore */ }
+  const scope = prScopeFromRemotes(snap?.remotes ?? []);
+  const hosting = s.providers.filter((p) => PROVIDER_META[p.kind]?.category === 'hosting');
+  const provider = scope ? selectHostingProvider(hosting, { link: scope }) : undefined;
+  s.openCustomModal('pr-create', {
+    repoPath: sess.worktreePath,
+    sourceBranch: sess.branch,
+    targetBranch: sess.baseBranch,
+    repoFullName: scope?.repoFullName,
+    providerId: provider?.id,
+  });
 }
 
 async function removeSessionFlow(sess: import('../../shared/types').AgentSession): Promise<void> {

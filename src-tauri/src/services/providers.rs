@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const REFRESH_EARLY_MS: i64 = 5 * 60 * 1000;
 const BACKGROUND_REFRESH_WINDOW_MS: i64 = 20 * 60 * 1000;
-const DEFAULT_GITHUB_SCOPES: &str = "repo read:user read:org";
+const DEFAULT_GITHUB_SCOPES: &str = "repo read:user read:org project";
 const DEFAULT_GITLAB_SCOPES: &str = "api read_user read_repository write_repository";
 const DEFAULT_BITBUCKET_SCOPES: &str = "repository repository:write pullrequest pullrequest:write account issue issue:write";
 const DEFAULT_JIRA_SCOPES: &str = "read:jira-work write:jira-work read:jira-user offline_access";
@@ -200,18 +200,53 @@ pub struct HttpResp {
     pub text: String,
 }
 
+fn format_error_entry(entry: &Value) -> String {
+    match entry {
+        Value::String(s) => s.clone(),
+        Value::Object(map) => {
+            let msg = map.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            let field = map.get("field").and_then(|v| v.as_str()).unwrap_or("");
+            let code = map.get("code").and_then(|v| v.as_str()).unwrap_or("");
+            let resource = map.get("resource").and_then(|v| v.as_str()).unwrap_or("");
+            if !msg.is_empty() {
+                let loc = if !field.is_empty() && !resource.is_empty() && field != resource {
+                    format!(" [{resource}/{field}]")
+                } else if !field.is_empty() {
+                    format!(" [{field}]")
+                } else if !resource.is_empty() {
+                    format!(" [{resource}]")
+                } else {
+                    String::new()
+                };
+                return format!("{msg}{loc}");
+            }
+            let mut parts: Vec<String> = Vec::new();
+            if !resource.is_empty() { parts.push(resource.to_string()); }
+            if !field.is_empty() && field != resource { parts.push(field.to_string()); }
+            if !code.is_empty() { parts.push(code.to_string()); }
+            if parts.is_empty() { entry.to_string() } else { parts.join(" ") }
+        }
+        other => other.to_string(),
+    }
+}
+
 fn error_message_from_body(body: &Value, fallback: &str) -> String {
     match body {
-        Value::String(s) if !s.is_empty() => s.chars().take(500).collect(),
+        Value::String(s) if !s.is_empty() => s.chars().take(800).collect(),
         Value::Object(o) => {
-            if let Some(m) = o.get("message").and_then(|x| x.as_str()) { return m.to_string(); }
-            if let Some(e) = o.get("error").and_then(|x| x.as_str()) { return e.to_string(); }
-            if let Some(e) = o.get("error_description").and_then(|x| x.as_str()) { return e.to_string(); }
-            if let Some(errs) = o.get("errors").and_then(|x| x.as_array()) {
-                return errs.iter().map(|e| e.as_str().map(|s| s.to_string()).unwrap_or_else(|| e.to_string())).collect::<Vec<_>>().join("; ").chars().take(500).collect();
+            let base = o.get("message").and_then(|x| x.as_str()).unwrap_or("");
+            let detail = o.get("errors").and_then(|x| x.as_array()).map(|errs| {
+                errs.iter().map(format_error_entry).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("; ")
+            }).unwrap_or_default();
+            if !detail.is_empty() {
+                let combined = if base.is_empty() { detail } else { format!("{base}: {detail}") };
+                return combined.chars().take(800).collect();
             }
+            if !base.is_empty() { return base.chars().take(800).collect(); }
+            if let Some(e) = o.get("error").and_then(|x| x.as_str()) { return e.chars().take(800).collect(); }
+            if let Some(e) = o.get("error_description").and_then(|x| x.as_str()) { return e.chars().take(800).collect(); }
             if let Some(fields) = o.get("fields").and_then(|x| x.as_object()) {
-                return fields.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string()))).collect::<Vec<_>>().join("; ").chars().take(500).collect();
+                return fields.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string()))).collect::<Vec<_>>().join("; ").chars().take(800).collect();
             }
             fallback.chars().take(300).collect()
         }
@@ -1774,6 +1809,7 @@ impl ProviderService {
             "listPullRequests" => self.list_pull_requests(&ctx, args),
             "getPullRequest" => self.get_pull_request(&ctx, &s(args, "repoFullName"), n(args, "number")),
             "createPullRequest" => self.create_pull_request(&ctx, &args["input"]),
+            "getPullRequestOptions" => self.get_pull_request_options(&ctx, &s(args, "repoFullName")),
             "commentPullRequest" => self.comment_pull_request(&ctx, &s(args, "repoFullName"), n(args, "number"), &s(args, "body")),
             "reviewPullRequest" => self.review_pull_request(&ctx, &s(args, "repoFullName"), n(args, "number"), &s(args, "event"), args.get("body").and_then(|v| v.as_str())),
             "mergePullRequest" => self.merge_pull_request(&ctx, &s(args, "repoFullName"), n(args, "number"), args.get("method").and_then(|v| v.as_str())),
@@ -1957,19 +1993,221 @@ impl ProviderService {
         }
     }
 
+    fn get_pull_request_options(&self, ctx: &Ctx, repo: &str) -> Result<Value, String> {
+        let empty = json!({ "users": [], "labels": [], "milestones": [], "projects": [], "issues": [] });
+        if repo.is_empty() { return Ok(empty); }
+        match ctx.kind.as_str() {
+            "github" | "github-enterprise" => {
+                let h = gh_headers(ctx);
+                let project_h = gh_project_headers(ctx);
+                let (owner, r) = split_full_name(repo)?;
+                let base_repo = format!("{}/repos/{}/{}", ctx.base_url, enc(&owner), enc(&r));
+
+                let mut users_by_login: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+                for url in [
+                    format!("{base_repo}/assignees?per_page=100"),
+                    format!("{base_repo}/collaborators?per_page=100&affiliation=all"),
+                ] {
+                    if let Ok(list) = http_json("GET", &url, &h, None, "GitHub") {
+                        for u in arr(&list) {
+                            let login = s(&u, "login");
+                            if login.is_empty() { continue; }
+                            let display = s(&u, "name");
+                            users_by_login.entry(login.clone()).or_insert_with(|| json!({
+                                "login": login.clone(),
+                                "name": nullable_str(Some(if display.is_empty() { login } else { display })),
+                                "avatarUrl": nullable_str(Some(s(&u, "avatar_url")))
+                            }));
+                        }
+                    }
+                }
+                let users: Vec<Value> = users_by_login.into_values().collect();
+
+                let labels: Vec<Value> = http_json("GET", &format!("{base_repo}/labels?per_page=100"), &h, None, "GitHub")
+                    .map(|v| arr(&v).iter().filter_map(|l| {
+                        let name = s(l, "name");
+                        if name.is_empty() { return None; }
+                        Some(json!({
+                            "name": name,
+                            "color": nullable_str(Some(s(l, "color"))),
+                            "description": nullable_str(Some(s(l, "description")))
+                        }))
+                    }).collect())
+                    .unwrap_or_default();
+
+                let milestones: Vec<Value> = http_json("GET", &format!("{base_repo}/milestones?state=open&per_page=100"), &h, None, "GitHub")
+                    .map(|v| arr(&v).iter().filter_map(|m| {
+                        let number = n(m, "number");
+                        if number <= 0 { return None; }
+                        Some(json!({ "number": number, "title": s(m, "title"), "state": s(m, "state") }))
+                    }).collect())
+                    .unwrap_or_default();
+
+                let issues: Vec<Value> = http_json("GET", &format!("{base_repo}/issues?state=open&per_page=100&sort=updated"), &h, None, "GitHub")
+                    .map(|v| arr(&v).iter().filter(|i| i.get("pull_request").is_none()).filter_map(|i| {
+                        let number = n(i, "number");
+                        if number <= 0 { return None; }
+                        Some(json!({ "number": number, "title": s(i, "title") }))
+                    }).collect())
+                    .unwrap_or_default();
+
+                let mut projects: Vec<Value> = Vec::new();
+                let gql = "query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){projectsV2(first:50){nodes{id title number closed}}}}";
+                if let Ok(res) = http_json("POST", &github_graphql_url(ctx), &h, Some(&json!({
+                    "query": gql, "variables": { "owner": &owner, "repo": &r }
+                })), "GitHub") {
+                    for p in arr(&res["data"]["repository"]["projectsV2"]["nodes"]) {
+                        if p["closed"].as_bool() == Some(true) { continue; }
+                        let id = s(&p, "id");
+                        let title = s(&p, "title");
+                        if id.is_empty() || title.is_empty() { continue; }
+                        projects.push(json!({
+                            "id": id, "name": title, "number": p["number"].as_i64(),
+                            "kind": "v2", "columnId": Value::Null
+                        }));
+                    }
+                }
+                if let Ok(list) = http_json("GET", &format!("{base_repo}/projects?state=open&per_page=100"), &project_h, None, "GitHub") {
+                    for p in arr(&list) {
+                        let id = p["id"].map_id();
+                        let name = s(&p, "name");
+                        if id.is_empty() || name.is_empty() { continue; }
+                        let columns_url = s(&p, "columns_url");
+                        let columns: Vec<Value> = if !columns_url.is_empty() {
+                            http_json("GET", &format!("{columns_url}?per_page=100"), &project_h, None, "GitHub")
+                                .map(|v| arr(&v).iter().filter_map(|c| {
+                                    let cid = c["id"].map_id();
+                                    if cid.is_empty() { return None; }
+                                    Some(json!({ "id": cid, "name": s(c, "name") }))
+                                }).collect())
+                                .unwrap_or_default()
+                        } else { Vec::new() };
+                        let default_column = columns.iter()
+                            .find(|c| {
+                                let nm = c["name"].as_str().unwrap_or("").to_lowercase();
+                                nm == "todo" || nm == "to do" || nm.contains("backlog") || nm == "open"
+                            })
+                            .or_else(|| columns.first());
+                        let column_id = default_column.and_then(|c| c["id"].as_str()).map(|x| x.to_string()).unwrap_or_default();
+                        if column_id.is_empty() { continue; }
+                        projects.push(json!({
+                            "id": id, "name": name, "number": p["number"].as_i64(),
+                            "kind": "classic", "columnId": column_id, "columns": columns
+                        }));
+                    }
+                }
+
+                Ok(json!({
+                    "users": users, "labels": labels, "milestones": milestones,
+                    "projects": projects, "issues": issues
+                }))
+            }
+            "gitlab" | "gitlab-self-managed" => {
+                let h = gl_headers(ctx);
+                let base = format!("{}/projects/{}", ctx.base_url, enc(repo));
+                let users: Vec<Value> = http_json("GET", &format!("{base}/members/all?per_page=100"), &h, None, "GitLab")
+                    .map(|v| arr(&v).iter().filter_map(|u| {
+                        let login = if !s(u, "username").is_empty() { s(u, "username") } else { s(u, "name") };
+                        if login.is_empty() { return None; }
+                        Some(json!({ "login": login, "name": nullable_str(Some(s(u, "name"))), "avatarUrl": nullable_str(Some(s(u, "avatar_url"))) }))
+                    }).collect())
+                    .unwrap_or_default();
+                let labels: Vec<Value> = http_json("GET", &format!("{base}/labels?per_page=100"), &h, None, "GitLab")
+                    .map(|v| arr(&v).iter().filter_map(|l| {
+                        let name = s(l, "name");
+                        if name.is_empty() { return None; }
+                        Some(json!({ "name": name, "color": nullable_str(Some(s(l, "color"))), "description": nullable_str(Some(s(l, "description"))) }))
+                    }).collect())
+                    .unwrap_or_default();
+                let milestones: Vec<Value> = http_json("GET", &format!("{base}/milestones?state=active&per_page=100"), &h, None, "GitLab")
+                    .map(|v| arr(&v).iter().filter_map(|m| {
+                        let id = n(m, "id");
+                        if id <= 0 { return None; }
+                        Some(json!({ "number": id, "title": s(m, "title"), "state": s(m, "state") }))
+                    }).collect())
+                    .unwrap_or_default();
+                let issues: Vec<Value> = http_json("GET", &format!("{base}/issues?state=opened&per_page=100&order_by=updated_at"), &h, None, "GitLab")
+                    .map(|v| arr(&v).iter().filter_map(|i| {
+                        let number = n(i, "iid");
+                        if number <= 0 { return None; }
+                        Some(json!({ "number": number, "title": s(i, "title") }))
+                    }).collect())
+                    .unwrap_or_default();
+                Ok(json!({ "users": users, "labels": labels, "milestones": milestones, "projects": [], "issues": issues }))
+            }
+            _ => Ok(empty),
+        }
+    }
+
     fn create_pull_request(&self, ctx: &Ctx, input: &Value) -> Result<Value, String> {
         let repo = s(input, "repoFullName");
         let title = s(input, "title");
         let description = s(input, "description");
         let source_branch = s(input, "sourceBranch");
         let target_branch = s(input, "targetBranch");
+        let linked_issue = input["linkedIssue"].as_i64().filter(|n| *n > 0);
+        if source_branch.trim().is_empty() || target_branch.trim().is_empty() {
+            return Err("Source and target branches are required.".into());
+        }
+        if source_branch.trim() == target_branch.trim() {
+            return Err("Source and target branches must be different. Choose another target branch.".into());
+        }
+        let mut body_text = description.clone();
+        if let Some(issue_no) = linked_issue {
+            let lower = body_text.to_lowercase();
+            let already = lower.contains(&format!("closes #{issue_no}"))
+                || lower.contains(&format!("fixes #{issue_no}"))
+                || lower.contains(&format!("resolves #{issue_no}"));
+            if !already {
+                if !body_text.trim().is_empty() { body_text.push_str("\n\n"); }
+                body_text.push_str(&format!("Closes #{issue_no}"));
+            }
+        }
         match ctx.kind.as_str() {
             "github" | "github-enterprise" => {
                 let h = gh_headers(ctx);
                 let (owner, r) = split_full_name(&repo)?;
-                let created = http_json("POST", &format!("{}/repos/{}/{}/pulls", ctx.base_url, enc(&owner), enc(&r)), &h, Some(&json!({ "title": title, "body": description, "head": source_branch, "base": target_branch, "draft": input["draft"].as_bool().unwrap_or(false) })), "GitHub")?;
+                let created = match http_json("POST", &format!("{}/repos/{}/{}/pulls", ctx.base_url, enc(&owner), enc(&r)), &h, Some(&json!({ "title": title, "body": body_text, "head": source_branch, "base": target_branch, "draft": input["draft"].as_bool().unwrap_or(false) })), "GitHub") {
+                    Ok(v) => v,
+                    Err(err) if err.contains("(422)") => {
+                        return Err(format!("{err}. Check that the source branch \"{source_branch}\" is pushed to GitHub, the target branch \"{target_branch}\" exists on GitHub, the source has commits not already in the target, and no open pull request already exists for this branch pair."));
+                    }
+                    Err(err) => return Err(err),
+                };
+                let number = n(&created, "number");
+                let issue_base = format!("{}/repos/{owner}/{r}/issues/{number}", ctx.base_url);
                 if let Some(reviewers) = input["reviewers"].as_array().filter(|a| !a.is_empty()) {
-                    let _ = http_json("POST", &format!("{}/repos/{owner}/{r}/pulls/{}/requested_reviewers", ctx.base_url, n(&created, "number")), &h, Some(&json!({ "reviewers": reviewers })), "GitHub");
+                    let _ = http_json("POST", &format!("{}/repos/{owner}/{r}/pulls/{number}/requested_reviewers", ctx.base_url), &h, Some(&json!({ "reviewers": reviewers })), "GitHub");
+                }
+                if let Some(assignees) = input["assignees"].as_array().filter(|a| !a.is_empty()) {
+                    let _ = http_json("POST", &format!("{issue_base}/assignees"), &h, Some(&json!({ "assignees": assignees })), "GitHub");
+                }
+                if let Some(labels) = input["labels"].as_array().filter(|a| !a.is_empty()) {
+                    let _ = http_json("POST", &format!("{issue_base}/labels"), &h, Some(&json!({ "labels": labels })), "GitHub");
+                }
+                if let Some(milestone) = input["milestone"].as_i64().filter(|m| *m > 0) {
+                    let _ = http_json("PATCH", &issue_base, &h, Some(&json!({ "milestone": milestone })), "GitHub");
+                }
+                if let Some(projects) = input["projects"].as_array() {
+                    for project in projects {
+                        let kind = s(project, "kind");
+                        let pid = s(project, "id");
+                        if kind == "v2" || pid.starts_with("PVT_") {
+                            let content_id = s(&created, "node_id");
+                            if pid.is_empty() || content_id.is_empty() { continue; }
+                            let mutation = "mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}";
+                            let _ = http_json("POST", &github_graphql_url(ctx), &h, Some(&json!({
+                                "query": mutation, "variables": { "project": pid, "content": content_id }
+                            })), "GitHub");
+                        } else {
+                            let column_id = s(project, "columnId");
+                            if column_id.is_empty() { continue; }
+                            let url = format!("{}/projects/columns/{}/cards", ctx.base_url, enc(&column_id));
+                            let body = json!({ "content_id": created["id"], "content_type": "PullRequest" });
+                            let _ = http_json("POST", &url, &h, Some(&body), "GitHub")
+                                .or_else(|_| http_json("POST", &url, &h, Some(&json!({ "content_id": created["id"], "content_type": "Issue" })), "GitHub"));
+                        }
+                    }
                 }
                 let mut merged = created.clone();
                 if let Some(o) = merged.as_object_mut() { o.insert("repository".into(), json!({ "full_name": repo })); }
@@ -1979,7 +2217,30 @@ impl ProviderService {
                 if repo.is_empty() { return Err("GitLab project is required.".into()); }
                 let h = gl_headers(ctx);
                 let final_title = if input["draft"].as_bool() == Some(true) && !title.to_lowercase().starts_with("draft:") { format!("Draft: {title}") } else { title };
-                let created = http_json("POST", &format!("{}/projects/{}/merge_requests", ctx.base_url, enc(&repo)), &h, Some(&json!({ "source_branch": source_branch, "target_branch": target_branch, "title": final_title, "description": description })), "GitLab")?;
+                let labels = input["labels"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(",")).unwrap_or_default();
+                let reviewer_names: Vec<String> = input["reviewers"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.to_lowercase()).collect()).unwrap_or_default();
+                let assignee_names: Vec<String> = input["assignees"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.to_lowercase()).collect()).unwrap_or_default();
+                let mut payload = json!({ "source_branch": source_branch, "target_branch": target_branch, "title": final_title, "description": body_text });
+                if !labels.is_empty() { payload["labels"] = json!(labels); }
+                if let Some(milestone) = input["milestone"].as_i64().filter(|m| *m > 0) { payload["milestone_id"] = json!(milestone); }
+                if !reviewer_names.is_empty() || !assignee_names.is_empty() {
+                    let mut member_ids: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+                    if let Ok(members) = http_json("GET", &format!("{}/projects/{}/members/all?per_page=100", ctx.base_url, enc(&repo)), &h, None, "GitLab") {
+                        for u in arr(&members) {
+                            let id = n(&u, "id");
+                            if id <= 0 { continue; }
+                            let username = s(&u, "username").to_lowercase();
+                            let name = s(&u, "name").to_lowercase();
+                            if !username.is_empty() { member_ids.insert(username, id); }
+                            if !name.is_empty() { member_ids.entry(name).or_insert(id); }
+                        }
+                    }
+                    let reviewers: Vec<i64> = reviewer_names.iter().filter_map(|n| member_ids.get(n).copied()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+                    let assignees: Vec<i64> = assignee_names.iter().filter_map(|n| member_ids.get(n).copied()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+                    if !reviewers.is_empty() { payload["reviewer_ids"] = json!(reviewers); }
+                    if !assignees.is_empty() { payload["assignee_ids"] = json!(assignees); }
+                }
+                let created = http_json("POST", &format!("{}/projects/{}/merge_requests", ctx.base_url, enc(&repo)), &h, Some(&payload), "GitLab")?;
                 Ok(map_pr_gitlab(&created, &repo, ctx))
             }
             "bitbucket" => {
@@ -2924,6 +3185,22 @@ fn gh_headers(ctx: &Ctx) -> Vec<(String, String)> {
     ]
 }
 
+fn gh_project_headers(ctx: &Ctx) -> Vec<(String, String)> {
+    let mut h = gh_headers(ctx);
+    for (k, v) in &mut h {
+        if k == "Accept" { *v = "application/vnd.github.inertia-preview+json".into(); }
+    }
+    h
+}
+
+fn github_graphql_url(ctx: &Ctx) -> String {
+    if let Some(base) = ctx.base_url.strip_suffix("/api/v3") {
+        format!("{base}/api/graphql")
+    } else {
+        format!("{}/graphql", ctx.base_url)
+    }
+}
+
 fn gl_headers(ctx: &Ctx) -> Vec<(String, String)> {
     let token_header = if ctx.config["authMode"].as_str() == Some("oauth") {
         ("Authorization".into(), format!("Bearer {}", ctx.token))
@@ -3190,6 +3467,7 @@ fn map_pr_gitlab(m: &Value, project: &str, ctx: &Ctx) -> Value {
     let _ = (&title, &description);
     let reviewers: Vec<String> = arr(&m["reviewers"]).iter().map(|r| s(r, "name")).filter(|x| !x.is_empty()).collect();
     let labels: Vec<String> = arr(&m["labels"]).iter().filter_map(|l| l.as_str().map(|x| x.to_string())).filter(|x| !x.is_empty()).collect();
+    let assignees: Vec<String> = arr(&m["assignees"]).iter().map(|a| s(a, "name")).filter(|x| !x.is_empty()).collect();
     let conflict = m["has_conflicts"].as_bool().unwrap_or(false);
     json!({
         "id": format!("{}:{}!{}", ctx.id, project, n(m, "iid")),
@@ -3201,7 +3479,7 @@ fn map_pr_gitlab(m: &Value, project: &str, ctx: &Ctx) -> Value {
         "url": s(m, "web_url"), "repoFullName": project, "providerId": ctx.id, "providerKind": ctx.kind,
         "createdAt": s(m, "created_at"), "updatedAt": if s(m, "updated_at").is_empty() { s(m, "created_at") } else { s(m, "updated_at") },
         "conflict": conflict, "mergeable": if m.get("has_conflicts").is_none() { Value::Null } else { json!(!conflict) },
-        "reviewers": reviewers, "labels": labels,
+        "reviewers": reviewers, "labels": labels, "assignees": assignees,
         "sourceSha": nullable_str(Some(s(diff_refs, "head_sha"))), "targetSha": nullable_str(Some(s(diff_refs, "base_sha")))
     })
 }
@@ -3468,7 +3746,7 @@ impl ProviderService {
                 }
             }
             "refreshDueTokens" => Ok(self.refresh_due_tokens()),
-            "listRepositories" | "listPullRequests" | "getPullRequest" | "createPullRequest" | "commentPullRequest" | "reviewPullRequest" | "mergePullRequest" | "listIssues" | "createIssue" | "updateIssueStatus" => {
+            "listRepositories" | "listPullRequests" | "getPullRequest" | "createPullRequest" | "getPullRequestOptions" | "commentPullRequest" | "reviewPullRequest" | "mergePullRequest" | "listIssues" | "createIssue" | "updateIssueStatus" => {
                 self.call(&args["id"].as_str().unwrap_or(""), action, args)
             }
             other => Err(format!("Unknown provider action: {other}")),

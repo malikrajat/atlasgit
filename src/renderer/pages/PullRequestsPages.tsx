@@ -5,10 +5,12 @@ import {
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
 import { PROVIDER_META } from '../../shared/defaults';
+import { repoWebLink, repoWebLinkFromRemotes } from '../../shared/repoUrl';
+import { findLocalRepoForFullName, selectHostingProvider } from '../../shared/prScope';
 import type { Issue, ProviderConfig, ProviderRepository, PullRequest, PullRequestDetails, TabState } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import { Avatar, EmptyState, Field, Spinner, StatusPill } from '../components/ui';
-import { createBranchAction, openIssueDetail, openPullRequestDetail } from '../actions';
+import { activeRepo, createBranchAction, openIssueDetail, openPullRequestDetail } from '../actions';
 
 function errMsg(err: unknown): string {
   if (err && typeof err === 'object') {
@@ -28,20 +30,48 @@ function isIssueProvider(p: ProviderConfig): boolean {
 
 // ======================= Pull Requests =======================
 
+const ALL_PROVIDERS = '__all__';
+
 export function PullRequestsPage({ tab }: { tab: TabState }) {
   const s = useApp();
   const providers = useMemo(() => s.providers.filter(isHosting), [s.providers]);
   const initialData = tab.data ?? {};
-  const [providerId, setProviderId] = useState(String(initialData.providerId ?? providers[0]?.id ?? ''));
+  const scoped = Boolean(initialData.scoped);
+  const scopedRepoPath = typeof initialData.repoPath === 'string' ? initialData.repoPath : '';
+  const scopedRepo = typeof initialData.repoFullName === 'string' ? initialData.repoFullName : '';
+  const scopedRepoLabel = String(initialData.repoLabel ?? '') || scopedRepo || scopedRepoPath.split(/[\\/]/).filter(Boolean).pop() || '';
+  const scopeActive = scoped && Boolean(scopedRepo);
+  const scopedWithoutRepo = scoped && !scopedRepo;
+
+  const resolveInitialProvider = (): string => {
+    const given = String(initialData.providerId ?? '');
+    if (given === ALL_PROVIDERS && providers.length > 1) return given;
+    if (given && providers.some((p) => p.id === given)) return given;
+    if (scopedRepoPath) {
+      const snap = s.repoStates[scopedRepoPath];
+      const known = s.knownRepos.find((r) => r.path.toLowerCase() === scopedRepoPath.toLowerCase());
+      const link = repoWebLinkFromRemotes(snap?.remotes) ?? repoWebLink(known?.remoteUrl);
+      const matched = selectHostingProvider(providers, { link });
+      if (matched && (matched.connected || providers.length === 1 || !providers.some((p) => p.connected))) return matched.id;
+    }
+    if (providers.length > 1) return ALL_PROVIDERS;
+    return providers.find((p) => p.connected)?.id ?? providers[0]?.id ?? '';
+  };
+
+  const [providerId, setProviderId] = useState<string>(resolveInitialProvider);
   const [repos, setRepos] = useState<ProviderRepository[]>([]);
-  const [repoFilter, setRepoFilter] = useState(String(initialData.repoFullName ?? 'all'));
+  const [repoFilter, setRepoFilter] = useState(String(scoped ? (scopedRepo || 'all') : (initialData.repoFullName ?? 'all')));
   const [stateFilter, setStateFilter] = useState<'open' | 'closed' | 'all'>('open');
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [prs, setPrs] = useState<PullRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<{ repoFullName: string; number: number } | null>(
-    initialData.repoFullName && initialData.number ? { repoFullName: String(initialData.repoFullName), number: Number(initialData.number) } : null,
+  const [providerErrors, setProviderErrors] = useState<string[]>([]);
+  const [selected, setSelected] = useState<{ providerId?: string; repoFullName: string; number: number } | null>(
+    initialData.repoFullName && initialData.number
+      ? { providerId: initialData.providerId ? String(initialData.providerId) : undefined, repoFullName: String(initialData.repoFullName), number: Number(initialData.number) }
+      : null,
   );
   const [detail, setDetail] = useState<PullRequestDetails | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -53,98 +83,189 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
   const [reposError, setReposError] = useState('');
 
   const provider = providers.find((p) => p.id === providerId);
+  const providerOptions = useMemo(() => {
+    if (providers.length <= 1) return providers.map((p) => ({ id: p.id, label: p.label }));
+    return [{ id: ALL_PROVIDERS, label: 'All integrations' }, ...providers.map((p) => ({ id: p.id, label: p.label }))];
+  }, [providers]);
+
+  const activeProviderIds = useMemo(() => {
+    if (!providerId) return [];
+    if (providerId === ALL_PROVIDERS) {
+      const connected = providers.filter((p) => p.connected);
+      return (connected.length ? connected : providers).map((p) => p.id);
+    }
+    return providers.some((p) => p.id === providerId) ? [providerId] : [];
+  }, [providerId, providers]);
 
   useEffect(() => {
-    if (!providerId && providers.length) setProviderId(providers[0].id);
+    if (!providers.length) return;
+    if (providerId === ALL_PROVIDERS) {
+      if (providers.length === 1) setProviderId(providers[0].id);
+      return;
+    }
+    if (!providers.some((p) => p.id === providerId)) {
+      setProviderId(providers.length > 1 ? ALL_PROVIDERS : (providers.find((p) => p.connected)?.id ?? providers[0].id));
+    }
   }, [providers, providerId]);
 
   useEffect(() => {
-    if (!providerId) return;
+    if (!activeProviderIds.length) { setRepos([]); return; }
     let cancelled = false;
     setReposError('');
-    window.atlas.providers.invoke('listRepositories', { id: providerId }).then((list) => { if (!cancelled) setRepos(list); })
-      .catch((err) => { if (!cancelled) { setRepos([]); setReposError(errMsg(err)); } });
+    Promise.allSettled(activeProviderIds.map((id) => window.atlas.providers.invoke('listRepositories', { id })))
+      .then((results) => {
+        if (cancelled) return;
+        const merged: ProviderRepository[] = [];
+        const seen = new Set<string>();
+        const errs: string[] = [];
+        results.forEach((res, index) => {
+          if (res.status === 'fulfilled') {
+            for (const repo of res.value) {
+              const key = `${repo.fullName.toLowerCase()}|${(repo.webUrl ?? '').toLowerCase()}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              merged.push(repo);
+            }
+          } else {
+            const p = providers.find((x) => x.id === activeProviderIds[index]);
+            errs.push(`${p?.label ?? 'Integration'}: ${errMsg(res.reason)}`);
+          }
+        });
+        setRepos(merged);
+        if (errs.length) setReposError(errs.join(' · '));
+      });
     return () => { cancelled = true; };
-  }, [providerId]);
+  }, [activeProviderIds, providers]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const loadPrs = useCallback(async (targetRepo?: string, silent = false): Promise<PullRequest[]> => {
-    if (!providerId) return [];
+    const ids = activeProviderIds;
+    if (!ids.length) { setPrs([]); setLoading(false); setError(''); setProviderErrors([]); return []; }
     if (!silent) { setLoading(true); setError(''); }
-    try {
-      const list = await window.atlas.providers.invoke('listPullRequests', {
-        id: providerId, repoFullName: targetRepo && targetRepo !== 'all' ? targetRepo : undefined,
-        state: stateFilter, search: search.trim() || undefined,
-      });
-      setPrs(list);
-      return list;
-    } catch (err) {
-      setError(errMsg(err));
-      setPrs([]);
-      return [];
-    } finally { if (!silent) setLoading(false); }
-  }, [providerId, stateFilter, search]);
+    const repoArg = targetRepo && targetRepo !== 'all' ? targetRepo : undefined;
+    const results = await Promise.allSettled(ids.map((id) => window.atlas.providers.invoke('listPullRequests', {
+      id, repoFullName: repoArg, state: stateFilter, search: query || undefined,
+    })));
+    const byId = new Map<string, PullRequest>();
+    const errs: string[] = [];
+    let okCount = 0;
+    results.forEach((res, index) => {
+      if (res.status === 'fulfilled') {
+        okCount += 1;
+        for (const pr of res.value) byId.set(pr.id, pr);
+      } else {
+        const p = providers.find((x) => x.id === ids[index]);
+        errs.push(`${p?.label ?? 'Integration'}: ${errMsg(res.reason)}`);
+      }
+    });
+    const merged = [...byId.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    setPrs(merged);
+    setProviderErrors(errs);
+    if (okCount === 0 && errs.length) setError(errs.join('\n'));
+    else setError('');
+    if (!silent) setLoading(false);
+    return merged;
+  }, [activeProviderIds, providers, stateFilter, query]);
 
   useEffect(() => { void loadPrs(repoFilter); }, [loadPrs, repoFilter]);
 
-  const loadDetail = useCallback(async (sel: { repoFullName: string; number: number } | null, silent = false): Promise<void> => {
-    if (!sel || !providerId) { setDetail(null); return; }
+  const loadDetail = useCallback(async (sel: { providerId?: string; repoFullName: string; number: number } | null, silent = false): Promise<void> => {
+    if (!sel) { setDetail(null); return; }
+    if (!sel.providerId) return;
     if (!silent) setDetailLoading(true);
     setDetailError('');
     try {
-      const d = await window.atlas.providers.invoke('getPullRequest', { id: providerId, repoFullName: sel.repoFullName, number: sel.number });
+      const d = await window.atlas.providers.invoke('getPullRequest', { id: sel.providerId, repoFullName: sel.repoFullName, number: sel.number });
       setDetail(d);
     } catch (err) {
       if (!silent) { setDetail(null); setDetailError(errMsg(err)); }
     } finally { if (!silent) setDetailLoading(false); }
-  }, [providerId]);
+  }, []);
 
   useEffect(() => { void loadDetail(selected); }, [selected, loadDetail]);
 
   useEffect(() => {
+    if (!selected || selected.providerId) return;
+    const match = prs.find((pr) => pr.repoFullName === selected.repoFullName && pr.number === selected.number);
+    if (match) setSelected({ ...selected, providerId: match.providerId });
+  }, [selected, prs]);
+
+  useEffect(() => {
     const onCreated = (e: Event): void => {
       const d = (e as CustomEvent<{ providerId: string; repoFullName: string; number: number }>).detail;
-      if (d.providerId !== providerId) return;
-      void loadPrs(repoFilter, true).then(() => { setSelected({ repoFullName: d.repoFullName, number: d.number }); });
+      if (providerId !== ALL_PROVIDERS && d.providerId !== providerId) return;
+      if (scopeActive && d.repoFullName.toLowerCase() !== scopedRepo.toLowerCase()) {
+        void loadPrs(repoFilter, true);
+        return;
+      }
+      void loadPrs(repoFilter, true).then(() => { setSelected({ providerId: d.providerId, repoFullName: d.repoFullName, number: d.number }); });
     };
     window.addEventListener('atlas:pr-created', onCreated);
     return () => window.removeEventListener('atlas:pr-created', onCreated);
-  }, [providerId, repoFilter, loadPrs]);
+  }, [providerId, repoFilter, loadPrs, scopeActive, scopedRepo]);
+
+  const selectedProviderId = selected?.providerId ?? (providerId !== ALL_PROVIDERS ? providerId : '');
+  const detailProvider = providers.find((p) => p.id === selectedProviderId) ?? provider;
 
   const runComment = async (): Promise<void> => {
-    if (!selected || !comment.trim()) return;
+    if (!selected || !comment.trim() || !selectedProviderId) return;
     setBusy('comment');
     try {
-      await window.atlas.providers.invoke('commentPullRequest', { id: providerId, repoFullName: selected.repoFullName, number: selected.number, body: comment.trim() });
+      await window.atlas.providers.invoke('commentPullRequest', { id: selectedProviderId, repoFullName: selected.repoFullName, number: selected.number, body: comment.trim() });
       setComment('');
       s.toast('success', 'Comment posted');
-      await loadDetail(selected, true);
+      await loadDetail({ ...selected, providerId: selectedProviderId }, true);
     } catch (err) { s.toast('error', 'Comment failed', errMsg(err)); } finally { setBusy(''); }
   };
 
   const runReview = async (event: 'approve' | 'request-changes' | 'comment'): Promise<void> => {
-    if (!selected) return;
+    if (!selected || !selectedProviderId) return;
     setBusy(event);
     try {
-      await window.atlas.providers.invoke('reviewPullRequest', { id: providerId, repoFullName: selected.repoFullName, number: selected.number, event, body: reviewBody.trim() || undefined });
+      await window.atlas.providers.invoke('reviewPullRequest', { id: selectedProviderId, repoFullName: selected.repoFullName, number: selected.number, event, body: reviewBody.trim() || undefined });
       setReviewBody('');
       s.toast('success', event === 'approve' ? 'Review submitted: approved' : event === 'request-changes' ? 'Review submitted: changes requested' : 'Review comment submitted');
-      await loadDetail(selected, true);
+      await loadDetail({ ...selected, providerId: selectedProviderId }, true);
     } catch (err) { s.toast('error', 'Review failed', errMsg(err)); } finally { setBusy(''); }
   };
 
   const runMerge = async (): Promise<void> => {
-    if (!selected || !detail) return;
+    if (!selected || !detail || !selectedProviderId) return;
     const ok = await s.confirmDialog({
       title: `Merge pull request #${detail.number}?`, confirmLabel: `Merge (${mergeMethod})`,
       message: `Merges “${detail.title}” from ${detail.sourceBranch} into ${detail.targetBranch} on ${detail.repoFullName}.`,
       details: [`Merge method: ${mergeMethod}`, 'The remote branch may be deleted according to the provider settings.', 'This updates the shared remote repository and cannot be undone locally.'],
       onConfirm: async () => {
-        const res = await window.atlas.providers.invoke('mergePullRequest', { id: providerId, repoFullName: selected.repoFullName, number: selected.number, method: mergeMethod });
+        const res = await window.atlas.providers.invoke('mergePullRequest', { id: selectedProviderId, repoFullName: selected.repoFullName, number: selected.number, method: mergeMethod });
         s.toast('success', 'Pull request merged', res.message);
         await loadPrs(repoFilter, true);
-        await loadDetail(selected, true);
+        await loadDetail({ ...selected, providerId: selectedProviderId }, true);
       },
     }); void ok;
+  };
+
+  const openAllPrs = (): void => {
+    s.newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } });
+  };
+
+  const openNewPr = (): void => {
+    const active = activeRepo();
+    const repoFullName = scopedRepo || (repoFilter !== 'all' ? repoFilter : '') || undefined;
+    const matchedLocal = repoFullName
+      ? findLocalRepoForFullName(s.knownRepos.filter((r) => !r.missing), repoFullName, s.repoStates)
+      : undefined;
+    const localPath = scopedRepoPath || matchedLocal?.path || active?.repoPath || '';
+    const localSnap = localPath ? (s.repoStates[localPath] ?? (active?.repoPath === localPath ? active.snap : undefined)) : undefined;
+    s.openCustomModal('pr-create', {
+      providerId: providerId !== ALL_PROVIDERS ? providerId : undefined,
+      repoFullName,
+      repoPath: localPath || undefined,
+      sourceBranch: localSnap?.head.branch ?? undefined,
+    });
   };
 
   if (providers.length === 0) {
@@ -163,60 +284,86 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
   }
 
   const originate = initialData.title;
+  const stateLabel = stateFilter === 'open' ? 'open ' : stateFilter === 'closed' ? 'closed or merged ' : '';
+  const emptyHint = scopeActive
+    ? `Nothing matches these filters in ${scopedRepo}. Open pull requests exclude merged pull requests; try another state filter or view all repositories.`
+    : repoFilter !== 'all'
+      ? `Nothing matches these filters in ${repoFilter}. Open pull requests exclude merged pull requests.`
+      : providerId === ALL_PROVIDERS
+        ? 'Open pull requests across all selected integrations appear here; merged pull requests are excluded from the Open filter. Use Refresh or check each integration in Preferences ▸ Integrations.'
+        : 'Try selecting a specific repository or changing the state filter. GitHub and GitLab search across all accessible repositories; other providers may require a repository.';
 
   return (
     <div className="split-page">
       <div className="split-left">
         <div className="subview-top u-wrap-wrap u-gap-6">
           <GitPullRequest size={17} color="var(--accent)" />
-          <b className="u-fs-13-5 u-mr-4">Pull Requests</b>
+          <b className="u-fs-13-5 u-mr-4">{scopeActive ? `Pull requests · ${scopedRepoLabel}` : 'All Pull Requests'}</b>
           <span className="grow" />
-          <button className="mini-btn accent" onClick={() => s.openCustomModal('pr-create', { providerId, repoFullName: repoFilter !== 'all' ? repoFilter : (repos[0]?.fullName ?? '') })}><Plus size={12} /> New PR</button>
+          {scoped && <button className="mini-btn" title="Show open pull requests across all repositories" onClick={openAllPrs}><Globe size={12} /> All repositories</button>}
+          <button className="mini-btn accent" onClick={openNewPr}><Plus size={12} /> New PR</button>
           <button className="icon-btn sm" title="Refresh pull requests" disabled={loading} onClick={() => { void loadPrs(repoFilter); if (selected) void loadDetail(selected, true); }}><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
         </div>
         <div className="u-p-8-10 u-bb-1-solid-border u-d-flex u-fd-column u-gap-7">
-          <div className="row">
-            <select className="select sm u-flex-1" value={providerId} onChange={(e) => { setProviderId(e.target.value); setRepoFilter('all'); setSelected(null); setDetail(null); }}>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          <div className="row u-wrap-wrap">
+            <select className="select sm u-flex-1" value={providerId} onChange={(e) => { setProviderId(e.target.value); setSelected(null); setDetail(null); }}>
+              {providerOptions.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
-            <select className="select sm u-flex-1-4" value={repoFilter} onChange={(e) => setRepoFilter(e.target.value)}>
-              <option value="all">All repositories</option>
-              {!repos.some((r) => r.fullName === repoFilter) && repoFilter !== 'all' && <option value={repoFilter}>{repoFilter}</option>}
-              {repos.map((r) => <option key={r.id} value={r.fullName}>{r.fullName}</option>)}
-            </select>
+            {!scopeActive && (
+              <select className="select sm u-flex-1-4" value={repoFilter} onChange={(e) => setRepoFilter(e.target.value)}>
+                <option value="all">All repositories</option>
+                {!repos.some((r) => r.fullName === repoFilter) && repoFilter !== 'all' && <option value={repoFilter}>{repoFilter}</option>}
+                {repos.map((r) => <option key={`${r.fullName}:${r.webUrl}`} value={r.fullName}>{r.fullName}</option>)}
+              </select>
+            )}
           </div>
-          <div className="row">
+          {scopeActive && (
+            <div className="row u-wrap-wrap u-gap-6">
+              <span className="badge blue"><Globe size={11} /> {scopedRepo}</span>
+              <span className="field-hint grow">Repository-scoped pull requests. Merged PRs stay hidden under Open.</span>
+              <button className="link-btn" onClick={openAllPrs}>View all open PRs <ArrowRight size={11} /></button>
+            </div>
+          )}
+          {scopedWithoutRepo && (
+            <div className="notice warn"><AlertTriangle size={14} /><span><b>No hosting remote detected for this repository.</b> Add a GitHub, GitLab, Bitbucket or Azure DevOps remote, or <button className="link-btn" onClick={openAllPrs}>open all pull requests</button>.</span></div>
+          )}
+          <div className="row u-wrap-wrap">
             <div className="commit-search u-flex-1 u-h-29">
               <Search size={12} color="var(--text-4)" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search pull requests…" onKeyDown={(e) => { if (e.key === 'Enter') void loadPrs(repoFilter); }} className="u-w-100pct" />
-              {search && <button className="icon-btn xs" onClick={() => setSearch('')}><X size={12} /></button>}
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search pull requests…" onKeyDown={(e) => { if (e.key === 'Enter') setQuery(search.trim()); }} className="u-w-100pct" />
+              {search && <button className="icon-btn xs" onClick={() => { setSearch(''); setQuery(''); }}><X size={12} /></button>}
             </div>
             <div className="segmented">
-              {(['open', 'closed', 'all'] as const).map((st) => <button key={st} className={stateFilter === st ? 'active' : ''} onClick={() => setStateFilter(st)}>{st === 'all' ? 'All' : st === 'open' ? 'Open' : 'Closed'}</button>)}
+              {([['open', 'Open'], ['closed', 'Closed / merged'], ['all', 'All']] as const).map(([st, label]) => (
+                <button key={st} className={stateFilter === st ? 'active' : ''} onClick={() => setStateFilter(st)} title={st === 'open' ? 'Open pull requests that are not merged' : st === 'closed' ? 'Closed and merged pull requests' : 'All pull request states'}>{label}</button>
+              ))}
             </div>
           </div>
           {reposError && <div className="field-hint u-color-warning">Repository list unavailable: {reposError}. PR listing still works if the token supports it.</div>}
         </div>
         <div className="split-list">
-          {loading && <div className="row u-p-12"><Spinner size={15} /> Loading pull requests from {provider?.label}…</div>}
+          {loading && <div className="row u-p-12"><Spinner size={15} /> Loading pull requests{provider ? ` from ${provider.label}` : ' from connected integrations'}…</div>}
           {error && !loading && (
-            <div className="notice warn"><AlertTriangle size={15} /><span><b>Could not load pull requests.</b><br />{error}<br /><span className="dim">If this provider cannot list PRs across all repositories, choose a specific repository above. Check token scopes in Preferences ▸ Integrations.</span></span></div>
+            <div className="notice warn"><AlertTriangle size={15} /><span><b>Could not load pull requests.</b><br />{error}<br /><span className="dim">If this provider cannot list PRs across all repositories, choose a specific repository above or open pull requests from inside a repository. Check token scopes in Preferences ▸ Integrations.</span></span></div>
+          )}
+          {providerErrors.length > 0 && !error && (
+            <div className="notice warn"><AlertTriangle size={14} /><span>Some integrations could not be loaded: {providerErrors.join(' · ')}</span></div>
           )}
           {!loading && !error && prs.length === 0 && (
-            <EmptyState icon={<Inbox size={22} />} title={`No ${stateFilter === 'all' ? '' : stateFilter + ' '}pull requests found`} actions={<button className="btn sm" onClick={() => void loadPrs(repoFilter)}><RefreshCw size={13} /> Refresh</button>}>
-              {repoFilter === 'all' ? 'Try selecting a specific repository or changing the state filter. GitHub and GitLab search across all accessible repositories; other providers may require a repository.' : 'Nothing matches these filters in the selected repository.'}
+            <EmptyState icon={<Inbox size={22} />} title={`No ${stateLabel}pull requests found`} actions={<button className="btn sm" onClick={() => void loadPrs(repoFilter)}><RefreshCw size={13} /> Refresh</button>}>
+              {emptyHint}
             </EmptyState>
           )}
           {prs.map((pr) => {
-            const active = selected?.repoFullName === pr.repoFullName && selected.number === pr.number;
+            const active = selected?.repoFullName === pr.repoFullName && selected.number === pr.number && (!selected.providerId || selected.providerId === pr.providerId);
             return (
-              <button key={pr.id} className={`pr-row ${active ? 'active' : ''}`} onClick={() => setSelected({ repoFullName: pr.repoFullName, number: pr.number })}>
+              <button key={pr.id} className={`pr-row ${active ? 'active' : ''}`} onClick={() => setSelected({ providerId: pr.providerId, repoFullName: pr.repoFullName, number: pr.number })}>
                 {pr.state === 'merged' ? <GitMerge size={16} className="pr-icon merged" /> : pr.state === 'closed' ? <GitPullRequest size={16} className="pr-icon closed" /> : <GitPullRequest size={16} className="pr-icon" />}
                 <span className="pr-main">
                   <span className="pr-title">{pr.title}</span>
                   <span className="pr-sub">
                     <span>#{pr.number}</span><StatusPill status={pr.draft ? 'draft' : pr.state} />
-                    <span><Globe size={11} /> {pr.repoFullName}</span>
+                    {!scopeActive && <span><Globe size={11} /> {pr.repoFullName}</span>}
                     <span className="mono">{pr.sourceBranch} → {pr.targetBranch}</span>
                     {pr.conflict && <span className="badge amber">conflicts</span>}
                     <span>by {pr.author}</span><span>{relativeTime(pr.updatedAt)}</span>
@@ -229,7 +376,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
       </div>
       <div className="split-right">
         <div className="detail-pane">
-          {!selected && <EmptyState icon={<GitPullRequest size={26} />} title="Select a pull request">{originate ? `Opened for ${String(originate)}.` : 'Choose a pull request from the list to view its description, commits, files, reviews and comments.'}</EmptyState>}
+          {!selected && <EmptyState icon={<GitPullRequest size={26} />} title="Select a pull request">{originate ? `Opened for ${String(originate)}.` : scopeActive ? `Open pull requests in ${scopedRepo} are listed on the left. Choose one to view its description, commits, files, reviews and comments.` : 'Choose a pull request from the list to view its description, commits, files, reviews and comments.'}</EmptyState>}
           {selected && detailLoading && !detail && <div className="empty-state"><Spinner size={22} /><p>Loading pull request #{selected.number}…</p></div>}
           {selected && detailError && <div className="notice error"><AlertTriangle size={15} /><span><b>Could not load pull request details.</b><br />{detailError}</span></div>}
           {selected && detail && (
@@ -246,12 +393,13 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
                   </div>
                 </div>
                 <button className="icon-btn sm" title="Refresh details" onClick={() => void loadDetail(selected)}><RefreshCw size={14} /></button>
-                <button className="mini-btn" onClick={() => { void window.atlas.app.openExternalUrl(detail.url); }}><ExternalLink size={12} /> Open on {provider?.label ?? 'provider'}</button>
+                <button className="mini-btn" onClick={() => { void window.atlas.app.openExternalUrl(detail.url); }}><ExternalLink size={12} /> Open on {detailProvider?.label ?? 'provider'}</button>
               </div>
               <div className="detail-meta">
                 <Avatar name={detail.author} size="sm" /> <b className="u-color-text-2">{detail.author}</b>
                 <span>updated {relativeTime(detail.updatedAt)} · opened {formatDate(detail.createdAt, s.prefs.dateTimeFormat)}</span>
                 {detail.reviewers && detail.reviewers.length > 0 && <span>· reviewers: {detail.reviewers.join(', ')}</span>}
+                {detail.assignees && detail.assignees.length > 0 && <span>· assignees: {detail.assignees.join(', ')}</span>}
                 {detail.labels && detail.labels.length > 0 && <>{detail.labels.map((l) => <span key={l} className="badge purple">{l}</span>)}</>}
               </div>
               {detail.state === 'open' && (

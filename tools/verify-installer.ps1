@@ -1,5 +1,5 @@
 param(
-  [string]$Installer = "D:\project\karaken\release\atlasgit_1.16.0_x64-setup.exe",
+  [string]$Installer = "D:\project\karaken\release\atlasgit_1.17.0_x64-setup.exe",
   [string]$Repo = "D:\project\karaken\.tmp\smoke-repo",
   [string]$DataDir = "D:\project\karaken\.tmp\installed-data"
 )

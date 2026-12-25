@@ -3,6 +3,15 @@
 All notable changes to atlasgit are documented in this file. The in-app
 **About → Release history** section renders the same release entries.
 
+## v1.17.0 — 2026-12-25
+**Repository-scoped pull requests and easier PR creation**
+
+- Opening Pull Requests from inside a repository now shows a repository-scoped list auto-detected from the local Git remote, with an All repositories link and an All Pull Requests entry in the left panel for the common view.
+- The common Pull Requests view can aggregate open pull requests across all connected hosting integrations (or filter to one provider or repository), keeps Open as the default so merged PRs stay hidden, and links repository-scoped views to the general list.
+- Create Pull Request now pre-fills the integration, repository, source branch and repository default target branch; branch fields are pickers populated from the selected local checkout so long branch names with slashes do not need to be typed or pasted.
+- Added repository menu and command palette shortcuts for opening pull requests for the current repository and all pull requests, plus unit tests for remote URL to repository mapping.
+- Create Pull Request now loads GitHub-style repository metadata and offers multi-select reviewers, assignees and labels, a milestone picker, Projects (v2 and classic), and a linked issue (Development) field; metadata is applied to the new pull request automatically.
+
 ## v1.16.0 — 2026-12-22
 **Steady References list on hover**
 

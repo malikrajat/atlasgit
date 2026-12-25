@@ -8,7 +8,7 @@ import {
 import { useApp } from '../store';
 import {
   activeRepo, composeCommitsAction, createBranchAction, createPatchAction, createTagAction, createWorktreeAction, fetchActiveRepo,
-  openInteractiveRebase, pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, requireRepo, stashPushAction, undoActive,
+  openInteractiveRebase, openPullRequestsForRepo, pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, requireRepo, stashPushAction, undoActive,
 } from '../actions';
 import { repoWebLinkFromRemotes } from '../../shared/repoUrl';
 import { relativeTime, shortcutMatches } from '../utils/format';
@@ -158,7 +158,8 @@ export function TitleBar() {
     { label: t('Reset Zoom'), shortcut: fmtShortcut(shortcuts['app.zoomReset'], 'Ctrl+0'), icon: <Maximize2 size={14} />, action: () => s.setZoom(100) },
     { sep: true },
     { label: t('Radar'), icon: <Radar size={14} />, action: () => s.newTab('radar') },
-    { label: t('Pull Requests'), icon: <GitPullRequest size={14} />, action: () => s.newTab('pull-requests') },
+    { label: a ? `${t('Pull Requests')} (${a.snap.name})` : t('Pull Requests'), icon: <GitPullRequest size={14} />, disabled: !a, action: () => openPullRequestsForRepo() },
+    { label: t('All Pull Requests'), icon: <GitPullRequest size={14} />, action: () => s.newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } }) },
     { label: t('Issues'), icon: <CircleDot size={14} />, action: () => s.newTab('issues') },
     { label: t('Repositories & Groups'), icon: <FolderGit2 size={14} />, action: () => s.newTab('repo-management') },
     { label: t('Team & Organization'), icon: <Users size={14} />, action: () => s.newTab('team') },
@@ -394,7 +395,7 @@ export function StatusBar() {
       </div>
       <button className="sb-btn accent-text" onClick={() => s.setPreferencesOpen(true, 'About')} title={t('About AtlasGit')}><CircleHelp size={13} /> {t('Support')}</button>
       <span className="sb-badge"><BrandMark size={11} /> {t('OPEN SOURCE')}</span>
-      <span className="dim">v{s.bootInfo?.appVersion ?? '1.16.0'}</span>
+      <span className="dim">v{s.bootInfo?.appVersion ?? '1.17.0'}</span>
     </div>
   );
 }

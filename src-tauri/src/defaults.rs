@@ -248,7 +248,7 @@ pub struct ProviderMeta {
 
 pub fn provider_meta(kind: &str) -> Option<ProviderMeta> {
     let m = match kind {
-        "github" => ProviderMeta { label: "GitHub", category: "hosting", base_url: "https://api.github.com", token_label: "Personal access token", token_hint: "ghp_… or github_pat_… (repo, read:user, read:org scopes)", needs_base_url: false },
+        "github" => ProviderMeta { label: "GitHub", category: "hosting", base_url: "https://api.github.com", token_label: "Personal access token", token_hint: "ghp_… or github_pat_… (repo, read:user, read:org; add project for Projects)", needs_base_url: false },
         "github-enterprise" => ProviderMeta { label: "GitHub Enterprise Server", category: "hosting", base_url: "https://github.example.com/api/v3", token_label: "Personal access token", token_hint: "Token from your GitHub Enterprise instance", needs_base_url: true },
         "gitlab" => ProviderMeta { label: "GitLab", category: "hosting", base_url: "https://gitlab.com/api/v4", token_label: "Personal access token", token_hint: "glpat-… (api, read_user, read_repository)", needs_base_url: false },
         "gitlab-self-managed" => ProviderMeta { label: "GitLab Self-Managed", category: "hosting", base_url: "https://gitlab.example.com/api/v4", token_label: "Personal access token", token_hint: "glpat-… from your GitLab instance", needs_base_url: true },

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Archive, ArrowDown, ArrowUp, Check as CheckIcon, ChevronDown, ChevronUp, CircleDot, Cloud, Copy, Download, ExternalLink,
   FilePlus2, FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Info, Layers, Play,
@@ -6,12 +6,14 @@ import {
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
 import { AGENT_LABELS, GITIGNORE_TEMPLATES, LICENSE_TEMPLATES, PROVIDER_META } from '../../shared/defaults';
+import { repoWebLink, repoWebLinkFromRemotes } from '../../shared/repoUrl';
+import { findLocalRepoForFullName, matchProviderRepository, prScopeFromLink, providerMatchesLink, selectHostingProvider } from '../../shared/prScope';
 import type {
   AgentDetection, AgentKind, AiComposerGroup, AiRestructureGroup, GitflowBranchType, GitflowConfig, GitflowStatus, InteractiveRebaseStep,
-  ProviderConfig, ProviderKind, ProviderRepository, RebasePreview,
+  ProviderConfig, ProviderKind, ProviderRepository, PullRequestOptions, RebasePreview, RepoSnapshot,
 } from '../../shared/types';
 import { DEFAULT_GITFLOW } from '../../shared/defaults';
-import { ensureAiReady, confirmAiSend, requireRepo } from '../actions';
+import { activeRepo, ensureAiReady, confirmAiSend, requireRepo } from '../actions';
 import { Modal, Field, Check, Spinner } from './ui';
 
 function errMsg(err: unknown): string {
@@ -806,43 +808,321 @@ function NewAgentModal() {
 
 void SlidersHorizontal;
 
+const EMPTY_PR_OPTIONS: PullRequestOptions = { users: [], labels: [], milestones: [], projects: [], issues: [] };
+
+interface PickOption { value: string; label: string; hint?: string; color?: string }
+
+function MultiPick({ options, value, onChange, placeholder, emptyHint, loading = false }: {
+  options: PickOption[];
+  value: string[];
+  onChange: (next: string[]) => void;
+  placeholder?: string;
+  emptyHint?: string;
+  loading?: boolean;
+}) {
+  const [query, setQuery] = useState('');
+  if (loading) return <div className="row dim u-fs-12"><Spinner size={12} /> Loading choices…</div>;
+  if (options.length === 0) {
+    return (
+      <>
+        <input
+          className="input"
+          value={value.join(', ')}
+          onChange={(e) => onChange(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))}
+          placeholder={placeholder ?? 'Comma-separated values'}
+        />
+        {emptyHint && <div className="field-hint">{emptyHint}</div>}
+      </>
+    );
+  }
+  const needle = query.trim().toLowerCase();
+  const shown = options.filter((o) => !needle || `${o.label} ${o.hint ?? ''} ${o.value}`.toLowerCase().includes(needle));
+  const toggle = (v: string): void => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  return (
+    <div className="pr-pick">
+      {options.length > 6 && <input className="input sm" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter choices…" />}
+      <div className="pr-pick-list">
+        {shown.length === 0 && <div className="field-hint">No matching choices.</div>}
+        {shown.map((o) => (
+          <label key={o.value} className="checkbox pr-pick-row" title={o.hint || o.label}>
+            <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
+            {o.color && <span className="pr-label-dot" style={{ background: o.color.startsWith('#') ? o.color : `#${o.color}` }} />}
+            <span className="u-flex-1">{o.label}</span>
+          </label>
+        ))}
+      </div>
+      {value.length > 0 && (
+        <div className="row wrap u-gap-4 u-mt-4">
+          {value.map((v) => (
+            <button key={v} type="button" className="chip" title="Remove selection" onClick={() => toggle(v)}>{v} <X size={10} /></button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------- PR create ----------
 function PrCreateModal({ data }: { data: Record<string, unknown> }) {
   const s = useApp();
-  const hostingProviders = s.providers.filter((p) => PROVIDER_META[p.kind]?.category === 'hosting');
-  const [providerId, setProviderId] = useState(hostingProviders[0]?.id ?? '');
+  const active = activeRepo();
+  const hostingProviders = useMemo(() => s.providers.filter((p) => PROVIDER_META[p.kind]?.category === 'hosting'), [s.providers]);
+  const initialRepoPath = String(data.repoPath ?? '') || active?.repoPath || s.knownRepos.find((r) => !r.missing)?.path || '';
+  const initialStoredSnap = initialRepoPath ? s.repoStates[initialRepoPath] : undefined;
+  const initialSnap = initialStoredSnap ?? (active && active.repoPath === initialRepoPath ? active.snap : null);
+  const initialKnown = s.knownRepos.find((r) => r.path.toLowerCase() === initialRepoPath.toLowerCase());
+  const initialLink = (initialSnap?.remotes?.length ? repoWebLinkFromRemotes(initialSnap.remotes) : null) ?? repoWebLink(initialKnown?.remoteUrl);
+  const initialScope = prScopeFromLink(initialLink);
+  const explicitProviderId = String(data.providerId ?? '');
+  const explicitRepoName = String(data.repoFullName ?? '');
+  const initialProvider = selectHostingProvider(hostingProviders, { explicitId: explicitProviderId, link: initialLink });
+  const initialProviderId = initialProvider?.id ?? '';
+  const initialRepoFull = explicitRepoName || (initialScope && providerMatchesLink(initialProvider, initialLink) ? initialScope.repoFullName : '');
+
+  const [providerId, setProviderId] = useState(initialProviderId);
   const [repos, setRepos] = useState<ProviderRepository[]>([]);
-  const [repoFull, setRepoFull] = useState(String(data.repoFullName ?? ''));
-  const [source, setSource] = useState(String(data.sourceBranch ?? ''));
-  const [target, setTarget] = useState(String(data.targetBranch ?? 'main'));
+  const [repoFull, setRepoFull] = useState(initialRepoFull);
+  const [localRepo, setLocalRepo] = useState(initialRepoPath);
+  const [localSnap, setLocalSnap] = useState<RepoSnapshot | null>(initialSnap);
+  const [source, setSource] = useState(String(data.sourceBranch ?? '') || initialSnap?.head.branch || '');
+  const [target, setTarget] = useState(String(data.targetBranch ?? ''));
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [reviewers, setReviewers] = useState('');
+  const [reviewers, setReviewers] = useState<string[]>([]);
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [labels, setLabels] = useState<string[]>([]);
+  const [milestone, setMilestone] = useState('');
+  const [projects, setProjects] = useState<string[]>([]);
+  const [linkedIssue, setLinkedIssue] = useState('');
+  const [prOptions, setPrOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState('');
   const [draft, setDraft] = useState(false);
-  const [localRepo, setLocalRepo] = useState(String(data.repoPath ?? '') || s.knownRepos.find((r) => !r.missing)?.path || '');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [aiBusy, setAiBusy] = useState('');
+  const providerTouched = useRef(false);
+  const repoTouched = useRef(false);
+  const targetTouched = useRef(Boolean(String(data.targetBranch ?? '')));
+  const optionsRepoRef = useRef('');
+
+  const storedSnap = localRepo ? s.repoStates[localRepo] : undefined;
+  const knownLocal = s.knownRepos.find((r) => r.path.toLowerCase() === localRepo.toLowerCase());
+  const localLink = useMemo(
+    () => (localSnap?.remotes?.length ? repoWebLinkFromRemotes(localSnap.remotes) : null) ?? repoWebLink(knownLocal?.remoteUrl),
+    [localSnap, knownLocal?.remoteUrl],
+  );
+  const localScope = useMemo(() => prScopeFromLink(localLink), [localLink]);
+
+  useEffect(() => {
+    if (storedSnap) { setLocalSnap(storedSnap); return; }
+    if (!localRepo) { setLocalSnap(null); return; }
+    let cancelled = false;
+    setLocalSnap(null);
+    window.atlas.git.invoke(localRepo, 'getState', undefined)
+      .then((snap) => { if (!cancelled) setLocalSnap(snap); })
+      .catch(() => { if (!cancelled) setLocalSnap(null); });
+    return () => { cancelled = true; };
+  }, [localRepo, storedSnap]);
+
+  useEffect(() => {
+    if (providerTouched.current) return;
+    const best = selectHostingProvider(hostingProviders, { explicitId: explicitProviderId, link: localLink });
+    if (best && best.id !== providerId) setProviderId(best.id);
+  }, [hostingProviders, localLink, explicitProviderId, providerId]);
+
+  useEffect(() => {
+    if (repoTouched.current || explicitRepoName) return;
+    const provider = hostingProviders.find((p) => p.id === providerId);
+    if (!localScope || !providerMatchesLink(provider, localLink)) return;
+    setRepoFull((cur) => (cur.toLowerCase() === localScope.repoFullName.toLowerCase() ? cur : localScope.repoFullName));
+  }, [explicitRepoName, hostingProviders, localLink, localScope, providerId]);
 
   useEffect(() => {
     if (!providerId) return;
     let cancelled = false;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setRepos([]);
     window.atlas.providers.invoke('listRepositories', { id: providerId })
       .then((list) => {
         if (cancelled) return;
         setRepos(list);
-        setRepoFull((cur) => {
-          const found = list.find((r) => r.fullName.toLowerCase() === cur.toLowerCase()) ?? list.find((r) => r.fullName.toLowerCase().endsWith(`/${String(data.repoFullName ?? '').split('/').pop()?.toLowerCase()}`));
-          if (found) { if (!target || target === 'main') setTarget(found.defaultBranch || 'main'); return found.fullName; }
-          return cur || list[0]?.fullName || '';
-        });
+        const provider = hostingProviders.find((p) => p.id === providerId);
+        const remoteFits = providerMatchesLink(provider, localLink);
+        const wanted = repoTouched.current ? repoFull : (repoFull || (remoteFits && localScope?.repoFullName ? localScope.repoFullName : ''));
+        const found = matchProviderRepository(list, wanted);
+        if (found) setRepoFull(found.fullName);
+        else if (wanted) setRepoFull(wanted);
+        else if (list.length) setRepoFull((cur) => cur || list[0].fullName);
       })
-      .catch((err) => { if (!cancelled) setError(errMsg(err)); })
+      .catch((err) => { if (!cancelled) { setRepos([]); setError(errMsg(err)); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [providerId]);
+
+  useEffect(() => {
+    const previous = optionsRepoRef.current;
+    optionsRepoRef.current = repoFull;
+    if (previous && previous !== repoFull) {
+      setReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssue('');
+    }
+    if (!providerId || !repoFull) {
+      setPrOptions(EMPTY_PR_OPTIONS); setOptionsError(''); setOptionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setOptionsLoading(true); setOptionsError('');
+    window.atlas.providers.invoke('getPullRequestOptions', { id: providerId, repoFullName: repoFull })
+      .then((opts) => {
+        if (cancelled) return;
+        setPrOptions({
+          users: Array.isArray(opts?.users) ? opts.users : [],
+          labels: Array.isArray(opts?.labels) ? opts.labels : [],
+          milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
+          projects: Array.isArray(opts?.projects) ? opts.projects : [],
+          issues: Array.isArray(opts?.issues) ? opts.issues : [],
+        });
+      })
+      .catch((err) => { if (!cancelled) { setPrOptions(EMPTY_PR_OPTIONS); setOptionsError(errMsg(err)); } })
+      .finally(() => { if (!cancelled) setOptionsLoading(false); });
+    return () => { cancelled = true; };
+  }, [providerId, repoFull]);
+
+  const userOptions = useMemo<PickOption[]>(() => prOptions.users.map((u) => ({
+    value: u.login,
+    label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login,
+    hint: u.name ?? u.login,
+  })), [prOptions.users]);
+
+  const labelOptions = useMemo<PickOption[]>(() => prOptions.labels.map((l) => ({
+    value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
+  })), [prOptions.labels]);
+
+  const projectOptions = useMemo<PickOption[]>(() => prOptions.projects.map((p) => ({
+    value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+  })), [prOptions.projects]);
+
+  const localBranchNames = useMemo(() => {
+    if (!localSnap) return [] as string[];
+    const current = localSnap.head.branch;
+    const locals = localSnap.branches.filter((b) => !b.isRemote).map((b) => b.name);
+    const ordered = [current, ...locals].filter(Boolean) as string[];
+    return [...new Set(ordered)];
+  }, [localSnap]);
+
+  const remoteBranchNames = useMemo(() => {
+    if (!localSnap) return [] as string[];
+    const names = localSnap.branches.filter((b) => b.isRemote).map((b) => b.remoteBranch || b.name.split('/').slice(1).join('/') || b.name);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  }, [localSnap]);
+
+  const selectedRepo = repos.find((r) => r.fullName.toLowerCase() === repoFull.toLowerCase());
+
+  const computeDefaultTarget = useCallback((src: string): string => {
+    const pool = [...localBranchNames, ...remoteBranchNames];
+    const preferred = [selectedRepo?.defaultBranch, s.prefs.defaultBranch, 'main', 'master', 'develop', 'trunk'].filter(Boolean) as string[];
+    for (const name of preferred) {
+      if (name === src) continue;
+      if (name === selectedRepo?.defaultBranch || pool.includes(name)) return name;
+    }
+    return pool.find((name) => name !== src) ?? '';
+  }, [selectedRepo?.defaultBranch, s.prefs.defaultBranch, localBranchNames, remoteBranchNames]);
+
+  useEffect(() => {
+    if (source) return;
+    const fallback = localSnap?.head.branch || localBranchNames[0] || remoteBranchNames[0] || '';
+    if (fallback) setSource(fallback);
+  }, [source, localSnap?.head.branch, localBranchNames, remoteBranchNames]);
+
+  useEffect(() => {
+    if (!targetTouched.current && selectedRepo?.defaultBranch && selectedRepo.defaultBranch !== source) {
+      if (target !== selectedRepo.defaultBranch) setTarget(selectedRepo.defaultBranch);
+      return;
+    }
+    if (target && target !== source) return;
+    const next = computeDefaultTarget(source);
+    if (next !== target && next !== source) setTarget(next);
+  }, [target, source, selectedRepo?.defaultBranch, computeDefaultTarget]);
+
+  const remoteBranchSet = useMemo(() => new Set(remoteBranchNames), [remoteBranchNames]);
+  const isLocalOnlyBranch = useCallback((branch: string): boolean => (
+    localBranchNames.includes(branch) && !remoteBranchSet.has(branch) && branch !== selectedRepo?.defaultBranch
+  ), [localBranchNames, remoteBranchSet, selectedRepo?.defaultBranch]);
+  const sourceLocalOnly = Boolean(source) && isLocalOnlyBranch(source);
+  const targetLocalOnly = Boolean(target) && isLocalOnlyBranch(target);
+
+  const sourceOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const name of [source, ...localBranchNames, ...remoteBranchNames]) {
+      if (name && !seen.has(name)) { seen.add(name); out.push(name); }
+    }
+    return out;
+  }, [source, localBranchNames, remoteBranchNames]);
+
+  const targetOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const remoteKnown = remoteBranchNames.length > 0 || Boolean(selectedRepo?.defaultBranch);
+    const pool = remoteKnown
+      ? [target, selectedRepo?.defaultBranch, ...remoteBranchNames]
+      : [target, selectedRepo?.defaultBranch, ...remoteBranchNames, ...localBranchNames];
+    for (const name of pool) {
+      if (name && !seen.has(name)) { seen.add(name); out.push(name); }
+    }
+    return out;
+  }, [target, selectedRepo?.defaultBranch, remoteBranchNames, localBranchNames]);
+
+  const checkoutOptions = useMemo(() => {
+    const list = s.knownRepos.filter((r) => !r.missing).map((r) => ({ path: r.path, label: `${r.alias || r.name} — ${r.path}` }));
+    if (localRepo && !list.some((x) => x.path.toLowerCase() === localRepo.toLowerCase())) {
+      list.unshift({ path: localRepo, label: `${localRepo.split(/[\\/]/).filter(Boolean).pop() ?? localRepo} — ${localRepo}` });
+    }
+    return list;
+  }, [s.knownRepos, localRepo]);
+
+  const onProviderChange = (id: string): void => {
+    providerTouched.current = true;
+    repoTouched.current = false;
+    targetTouched.current = false;
+    setProviderId(id);
+    setRepoFull('');
+    setTarget('');
+    setRepos([]);
+    setReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssue('');
+  };
+
+  const onRepoChange = (fullName: string): void => {
+    repoTouched.current = true;
+    targetTouched.current = false;
+    setRepoFull(fullName);
+    setTarget('');
+    const match = findLocalRepoForFullName(s.knownRepos.filter((r) => !r.missing), fullName, s.repoStates);
+    if (match && match.path.toLowerCase() !== localRepo.toLowerCase()) setLocalRepo(match.path);
+  };
+
+  const onLocalRepoChange = (path: string): void => {
+    const prevCurrent = localSnap?.head.branch ?? '';
+    targetTouched.current = false;
+    setLocalRepo(path);
+    setLocalSnap((path ? s.repoStates[path] : undefined) ?? null);
+    if (source && source === prevCurrent) setSource('');
+    setTarget('');
+  };
+
+  const changeSource = (value: string): void => {
+    setSource(value);
+    if (value === target) {
+      targetTouched.current = false;
+      const next = computeDefaultTarget(value);
+      if (next !== value) setTarget(next);
+    }
+  };
+
+  const changeTarget = (value: string): void => {
+    targetTouched.current = true;
+    setTarget(value);
+  };
 
   const aiGenerate = async (kind: 'title' | 'body'): Promise<void> => {
     if (!localRepo) { s.toast('info', 'Choose a local repository', 'Select a local checkout of this repository to give the AI real commit/diff context.'); return; }
@@ -862,11 +1142,22 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     if (!providerId) { setError('Connect a hosting integration first in Preferences ▸ Integrations.'); return; }
     if (!repoFull) { setError('Select a repository.'); return; }
     if (!title.trim() || !source.trim() || !target.trim()) { setError('Repository, source branch, target branch and title are required.'); return; }
+    if (source.trim() === target.trim()) { setError('Source and target branches must be different. Choose another target branch.'); return; }
+    const issueRaw = linkedIssue.trim().replace(/^#/, '');
+    const linkedIssueNum = issueRaw ? Number(issueRaw) : null;
+    if (issueRaw && (!Number.isInteger(linkedIssueNum) || (linkedIssueNum ?? 0) <= 0)) { setError('Enter a valid linked issue number (for example 42).'); return; }
+    const projectSelections = projects.map((id) => {
+      const option = prOptions.projects.find((p) => p.id === id);
+      return { id, kind: option?.kind, columnId: option?.columnId };
+    });
     setBusy('create'); setError('');
     try {
       const pr = await window.atlas.providers.invoke('createPullRequest', { id: providerId, input: {
         repoFullName: repoFull, title: title.trim(), description, sourceBranch: source.trim(), targetBranch: target.trim(),
-        draft, reviewers: reviewers.split(',').map((x) => x.trim()).filter(Boolean),
+        draft, reviewers, assignees, labels,
+        milestone: milestone ? Number(milestone) : undefined,
+        projects: projectSelections,
+        linkedIssue: linkedIssueNum,
       } });
       s.closeCustomModal();
       s.toast('success', 'Pull request created', `#${pr.number} ${pr.title}`);
@@ -886,26 +1177,62 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     );
   }
 
+  const currentProvider = hostingProviders.find((p) => p.id === providerId);
+  const matchingScope = localScope && providerMatchesLink(currentProvider, localLink) ? localScope : null;
+  const localName = localRepo.split(/[\\/]/).filter(Boolean).pop() ?? 'local checkout';
+
   return (
     <Modal title="Create Pull Request" icon={<GitPullRequest size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="lg"
       footer={<><div className="mf-spacer" /><button className="btn" disabled={Boolean(busy)} onClick={() => s.closeCustomModal()}>Cancel</button><button className="btn primary" disabled={Boolean(busy)} onClick={() => void submit()}>{busy ? <Spinner size={13} /> : <GitPullRequest size={14} />} {busy ? 'Creating…' : 'Create Pull Request'}</button></>}>
       {error && <div className="modal-error">{error}</div>}
+      {matchingScope && (
+        <div className="notice u-fs-11-5"><Info size={13} /><span>Detected repository <b>{matchingScope.repoFullName}</b> from your local remote. Branch choices come from <b>{localName}</b>; push the source branch first if it is not on the remote yet.</span></div>
+      )}
       <div className="field-grid">
         <Field label="Integration">
-          <select className="select" value={providerId} onChange={(e) => { setProviderId(e.target.value); setRepoFull(''); }}>
+          <select className="select" value={providerId} onChange={(e) => onProviderChange(e.target.value)}>
             {hostingProviders.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
         <Field label="Repository">
           {loading ? <div className="row"><Spinner size={13} /> Loading repositories…</div> : (
-            <select className="select" value={repoFull} onChange={(e) => { setRepoFull(e.target.value); const r = repos.find((x) => x.fullName === e.target.value); if (r?.defaultBranch) setTarget(r.defaultBranch); }}>
+            <select className="select" value={repoFull} onChange={(e) => onRepoChange(e.target.value)}>
               {!repos.some((r) => r.fullName === repoFull) && repoFull && <option value={repoFull}>{repoFull}</option>}
-              {repos.map((r) => <option key={r.id} value={r.fullName}>{r.fullName}</option>)}
+              {!repoFull && <option value="">Select repository…</option>}
+              {repos.map((r) => <option key={r.id || r.fullName} value={r.fullName}>{r.fullName}</option>)}
             </select>
           )}
         </Field>
-        <Field label="Source branch (head)"><input className="input" value={source} onChange={(e) => setSource(e.target.value)} placeholder="feature/my-change" /></Field>
-        <Field label="Target branch (base)"><input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="main" /></Field>
+                <div className="span2">
+          <Field label="Local checkout (branch choices & AI)" hint="Branches below come from this checkout. Also used when generating the title or description with AI.">
+            <select className="select" value={localRepo} onChange={(e) => onLocalRepoChange(e.target.value)}>
+              <option value="">(none — type branches manually; AI disabled)</option>
+              {checkoutOptions.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field label="Source branch (head)" hint={matchingScope ? 'Preselected from your local checkout. Push it first if it is not on the remote yet.' : 'Choose the branch with your changes.'}>
+          {sourceOptions.length > 0 ? (
+            <select className="select" value={source} onChange={(e) => changeSource(e.target.value)}>
+              {!source && <option value="">Select source branch…</option>}
+              {sourceOptions.map((b) => <option key={b} value={b}>{b}{b === localSnap?.head.branch ? ' (current)' : ''}{isLocalOnlyBranch(b) ? ' (local only — push first)' : ''}</option>)}
+            </select>
+          ) : (
+            <input className="input" value={source} onChange={(e) => changeSource(e.target.value)} placeholder="feature/my-change" />
+          )}
+          {sourceLocalOnly && <div className="field-hint u-color-warning">This branch exists only in your local checkout. Push it to GitHub before creating the PR.</div>}
+        </Field>
+        <Field label="Target branch (base)" hint="Defaults to the repository default branch when available; pick another base branch if needed.">
+          {targetOptions.length > 0 ? (
+            <select className="select" value={target} onChange={(e) => changeTarget(e.target.value)}>
+              {!target && <option value="">Select target branch…</option>}
+              {targetOptions.map((b) => <option key={b} value={b}>{b}{b === source ? ' (same as source)' : ''}{isLocalOnlyBranch(b) ? ' (local only — push first)' : ''}</option>)}
+            </select>
+          ) : (
+            <input className="input" value={target} onChange={(e) => changeTarget(e.target.value)} placeholder="main" />
+          )}
+          {targetLocalOnly && <div className="field-hint u-color-warning">This target branch exists only in your local checkout. Choose a branch that exists on the remote.</div>}
+        </Field>
         <div className="span2">
           <Field label="Title" hint="Use AI to draft from real commits and diff in a local checkout of this repository.">
             <div className="row">
@@ -923,16 +1250,43 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
             <button className="mini-btn accent" disabled={aiBusy !== ''} onClick={() => void aiGenerate('body')}>{aiBusy === 'body' ? <Spinner size={12} /> : <Sparkles size={12} />} AI description</button>
           </div>
         </div>
-        <Field label="Local checkout for AI context (optional)" hint="Only used when generating the title/description with AI.">
-          <select className="select" value={localRepo} onChange={(e) => setLocalRepo(e.target.value)}>
-            <option value="">(none — AI generation disabled)</option>
-            {s.knownRepos.filter((r) => !r.missing).map((r) => <option key={r.path} value={r.path}>{r.alias || r.name} — {r.path}</option>)}
-          </select>
+        {optionsLoading && (
+          <div className="span2 row dim u-fs-11-5"><Spinner size={12} /> Loading reviewers, assignees, labels, milestones, projects and issues from {currentProvider?.label ?? 'provider'}…</div>
+        )}
+        {optionsError && (
+          <div className="span2 notice warn u-fs-11-5"><AlertTriangle size={13} /><span>Could not load repository options: {optionsError}. Reviewers, assignees and labels can still be entered manually.</span></div>
+        )}
+        <Field label="Reviewers" hint={prOptions.users.length ? 'Choose users to request reviews from.' : 'No collaborator list available; enter comma-separated usernames.'}>
+          <MultiPick options={userOptions} value={reviewers} onChange={setReviewers} loading={optionsLoading} placeholder="alice, bob" />
         </Field>
-        <Field label="Reviewers (optional)" hint="Comma-separated usernames (provider support varies).">
-          <input className="input" value={reviewers} onChange={(e) => setReviewers(e.target.value)} placeholder="alice, bob" />
+        <Field label="Assignees" hint={prOptions.users.length ? 'Choose users responsible for this pull request.' : 'No assignable-user list available; enter comma-separated usernames.'}>
+          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={optionsLoading} placeholder="alice, bob" />
         </Field>
-        <div className="span2"><Check label="Create as draft pull request" checked={draft} onChange={setDraft} /></div>
+        <Field label="Labels" hint={prOptions.labels.length ? 'Pick labels to apply to this pull request.' : 'No labels loaded; enter comma-separated label names.'}>
+          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={optionsLoading} placeholder="bug, frontend" />
+        </Field>
+        <Field label="Milestone" hint={prOptions.milestones.length ? 'Attach an open milestone.' : 'No open milestones available for this repository.'}>
+          {optionsLoading ? <div className="row dim u-fs-12"><Spinner size={12} /> Loading milestones…</div> : (
+            <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={prOptions.milestones.length === 0}>
+              <option value="">{prOptions.milestones.length ? 'No milestone' : 'No open milestones'}</option>
+              {prOptions.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+            </select>
+          )}
+        </Field>
+        <Field label="Projects" hint={projectOptions.length ? 'Add the pull request to selected projects.' : 'No accessible projects found; check the token project permissions.'}>
+          {optionsLoading ? <div className="row dim u-fs-12"><Spinner size={12} /> Loading projects…</div> : projectOptions.length > 0 ? (
+            <MultiPick options={projectOptions} value={projects} onChange={setProjects} placeholder="Select projects…" />
+          ) : (
+            <input className="input" disabled placeholder="No accessible projects" />
+          )}
+        </Field>
+        <Field label="Linked issue (Development)" hint="Adds “Closes #N” to the description on GitHub/GitLab so the issue is linked under Development.">
+          <input className="input" list="pr-linked-issue-options" value={linkedIssue} onChange={(e) => setLinkedIssue(e.target.value)} placeholder={prOptions.issues.length ? 'Search or type issue number' : 'Issue number (optional)'} inputMode="numeric" />
+          <datalist id="pr-linked-issue-options">
+            {prOptions.issues.map((i) => <option key={i.number} value={String(i.number)}>{`#${i.number} ${i.title}`}</option>)}
+          </datalist>
+        </Field>
+<div className="span2"><Check label="Create as draft pull request" checked={draft} onChange={setDraft} /></div>
       </div>
     </Modal>
   );

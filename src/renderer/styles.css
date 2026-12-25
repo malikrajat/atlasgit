@@ -420,6 +420,10 @@ code, pre, .mono { font-family: var(--font-mono); }
 .field-row { display: flex; gap: 8px; align-items: center; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field-grid .span2 { grid-column: 1 / -1; }
+.pr-pick { display: flex; flex-direction: column; gap: 5px; }
+.pr-pick-list { max-height: 118px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; padding: 4px 7px; background: var(--bg-input); display: flex; flex-direction: column; gap: 2px; }
+.pr-pick-row { width: 100%; padding: 2px 1px; font-size: 12px; }
+.pr-label-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
 .checkbox { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; line-height: 1.35; }
 .checkbox input { appearance: none; width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--border-strong); background: var(--bg-input); display: inline-grid; place-content: center; flex: none; margin: 0; cursor: pointer; }
 .checkbox input:checked { background: var(--accent); border-color: var(--accent); }
@@ -757,6 +761,7 @@ code, pre, .mono { font-family: var(--font-mono); }
 
 /* ---------- Modals ---------- */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(4, 7, 12, 0.68); display: flex; align-items: flex-start; justify-content: center; z-index: 300; padding: 7vh 20px 20px; overflow: auto; }
+.modal-backdrop.dialog-backdrop { z-index: 450; }
 .modal { width: 560px; max-width: 100%; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); color: var(--text); display: flex; flex-direction: column; max-height: 86vh; }
 .modal.sm { width: 430px; } .modal.lg { width: 760px; } .modal.xl { width: 980px; }
 .modal-head { display: flex; align-items: center; gap: 9px; padding: 15px 18px 13px; border-bottom: 1px solid var(--border-soft); flex: none; }
@@ -1006,7 +1011,7 @@ summary.changelog-head:hover { background: var(--bg-hover); }
 .changelog-highlights li::marker { color: var(--accent); }
 
 /* ---------- Preferences overlay ---------- */
-.pref-overlay { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: var(--bg-app); color: var(--text); }
+.pref-overlay { position: fixed; inset: 0; z-index: 360; display: flex; flex-direction: column; background: var(--bg-app); color: var(--text); }
 .pref-top { height: 38px; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--bg-titlebar); border-bottom: 1px solid var(--border); -webkit-app-region: drag; font-size: 12px; color: var(--text-3); }
 .pref-top .pt-brand { display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--text-2); }
 .pref-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
