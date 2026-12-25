@@ -402,14 +402,17 @@ pub fn handle_call(state: &AppState, payload: Value) -> Result<Value, String> {
             }
             "showItemInFolder" => {
                 let p = arg(&args, "path");
-                if cfg!(windows) {
+                #[cfg(windows)]
+                {
                     let mut cmd = Command::new("explorer.exe");
                     cmd.arg(format!("/select,{p}"));
                     use std::os::windows::process::CommandExt;
                     cmd.creation_flags(0x08000000);
                     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
                     let _ = cmd.spawn();
-                } else if let Some(parent) = Path::new(p).parent() {
+                }
+                #[cfg(not(windows))]
+                if let Some(parent) = Path::new(p).parent() {
                     let _ = crate::sysopen::open_path(&parent.to_string_lossy());
                 }
                 Ok(Value::Null)
