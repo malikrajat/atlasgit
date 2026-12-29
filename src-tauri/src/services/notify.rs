@@ -18,7 +18,11 @@ pub fn send_system_notification(title: &str, body: &str, sound: bool) -> Result<
     if title.is_empty() && body.is_empty() {
         return Ok(());
     }
-    let title = if title.is_empty() { "atlasgit".to_string() } else { title };
+    let title = if title.is_empty() {
+        "atlasgit".to_string()
+    } else {
+        title
+    };
     #[cfg(windows)]
     {
         use base64::Engine;
@@ -55,23 +59,39 @@ try {
   $n.Dispose()
 }
 "#;
-        let encoded: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let encoded: Vec<u8> = script
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
         let b64 = base64::engine::general_purpose::STANDARD.encode(encoded);
         let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", &b64])
-            .env("ATLAS_NOTIFY_TITLE", &title)
-            .env("ATLAS_NOTIFY_BODY", &body)
-            .env("ATLAS_NOTIFY_SOUND", if sound { "1" } else { "0" })
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(0x08000000); // CREATE_NO_WINDOW
-        cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start system notification: {e}"))
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &b64,
+        ])
+        .env("ATLAS_NOTIFY_TITLE", &title)
+        .env("ATLAS_NOTIFY_BODY", &body)
+        .env("ATLAS_NOTIFY_SOUND", if sound { "1" } else { "0" })
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd.spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not start system notification: {e}"))
     }
     #[cfg(target_os = "macos")]
     {
         let esc = |v: &str| v.replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!("display notification \"{}\" with title \"{}\"", esc(&body), esc(&title));
+        let script = format!(
+            "display notification \"{}\" with title \"{}\"",
+            esc(&body),
+            esc(&title)
+        );
         Command::new("osascript")
             .args(["-e", &script])
             .stdin(Stdio::null())
@@ -91,7 +111,9 @@ try {
             .stderr(Stdio::null())
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("Could not start Linux notification (install notify-send / libnotify): {e}"))
+            .map_err(|e| {
+                format!("Could not start Linux notification (install notify-send / libnotify): {e}")
+            })
     }
 }
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowUpRight, CheckCircle2, Clock, ExternalLink, FolderGit2, FolderOpen,
-  GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Search, Star, X,
+  AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowUpRight, CheckCircle2, Clock, Download, ExternalLink, FolderGit2, FolderOpen, FolderSearch,
+  GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Search, Star, Target, X,
 } from 'lucide-react';
 import { useApp } from '../store';
 import type { KnownRepo } from '../../shared/types';
@@ -22,10 +22,6 @@ interface Row {
 }
 
 let lastAutoScanAt = 0;
-
-function samePath(a: string, b: string): boolean {
-  return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
-}
 
 export function RepoActionCenter() {
   const s = useApp();
@@ -137,7 +133,7 @@ export function RepoActionCenter() {
     }
   };
 
-  const pullRepo = async (r: KnownRepo, label: string): Promise<void> => {
+  const pullRepo = async (r: KnownRepo, _label: string): Promise<void> => {
     const key = `${r.path}|pull`;
     if (busyKey) return;
     setBusyKey(key);
@@ -158,15 +154,25 @@ export function RepoActionCenter() {
     }
   };
 
-  const statCards: { id: HomeFilter; label: string; count: number; tone: string; icon: ReactNode }[] = [
-    { id: 'attention', label: 'Needs attention', count: counts.attention, tone: 'warn', icon: <AlertTriangle size={15} /> },
-    { id: 'commit', label: 'Uncommitted', count: counts.dirty, tone: 'amber', icon: <GitCommitHorizontal size={15} /> },
-    { id: 'push', label: 'To push', count: counts.push, tone: 'green', icon: <ArrowUpFromLine size={15} /> },
-    { id: 'pull', label: 'To pull', count: counts.pull, tone: 'blue', icon: <ArrowDownToLine size={15} /> },
-    { id: 'clean', label: 'Clean', count: counts.clean, tone: 'ok', icon: <CheckCircle2 size={15} /> },
-  ];
-
   const resetFilters = (): void => { setFilter('all'); setSearch(''); setWorkspaceFilter('all'); };
+  const goalPct = counts.total === 0 ? 0 : Math.round((counts.clean / counts.total) * 100);
+  const goalTitle = counts.total === 0
+    ? 'Your goal: a clean tree, in sync with remote'
+    : counts.attention === 0
+      ? 'All clear — every repository is clean and in sync'
+      : `${counts.attention} repositor${counts.attention === 1 ? 'y needs' : 'ies need'} a next step`;
+  const goalHint = counts.total === 0
+    ? 'Step 1 is simple — open a local project or clone one. AtlasGit turns its status into your next action.'
+    : counts.attention === 0
+      ? `${counts.clean} of ${counts.total} repositories are clear. Open one when you are ready to start work.`
+      : 'Work through the highlighted rows below. Each one has a suggested next action ready to run.';
+  const statCards: { id: HomeFilter; label: string; count: number; tone: string; icon: ReactNode }[] = [
+    { id: 'attention', label: 'Needs attention', count: counts.attention, tone: 'warn', icon: <AlertTriangle size={17} /> },
+    { id: 'commit', label: 'Uncommitted', count: counts.dirty, tone: 'amber', icon: <GitCommitHorizontal size={17} /> },
+    { id: 'push', label: 'To push', count: counts.push, tone: 'green', icon: <ArrowUpFromLine size={17} /> },
+    { id: 'pull', label: 'To pull', count: counts.pull, tone: 'blue', icon: <ArrowDownToLine size={17} /> },
+    { id: 'clean', label: 'Clean', count: counts.clean, tone: 'ok', icon: <CheckCircle2 size={17} /> },
+  ];
 
   const renderRow = ({ repo: r, insight }: Row) => {
     const label = r.alias || r.name;
@@ -264,73 +270,106 @@ export function RepoActionCenter() {
   };
 
   return (
-    <section className="start-card home-center">
+    <section className="start-card home-center focus-center" aria-labelledby="focus-center-title">
       <div className="home-center-head">
-        <div>
-          <h2 className="u-m-0">Repository Action Center</h2>
-          <div className="field-hint u-mt-3">
-            Scans all {counts.total} local repositor{counts.total === 1 ? 'y' : 'ies'} and tells you exactly what needs a commit, push, pull or conflict resolution. Local Git only — nothing is uploaded or fetched from remotes.
-          </div>
+        <div className="home-center-title">
+          <span className="section-kicker"><Target size={14} /> Today's focus</span>
+          <h2 id="focus-center-title">What needs your attention</h2>
+          <p className="home-center-sub">
+            {counts.total === 0
+              ? 'Your Action Center is ready. Once you add a repository, it will show exactly what to commit, push, pull or resolve.'
+              : `Scanned ${counts.total} local repositor${counts.total === 1 ? 'y' : 'ies'} and turned each status into one clear next step. Local Git only — nothing is uploaded.`}
+          </p>
         </div>
-        <div className="row u-gap-6">
-          {lastScan && <span className="dim u-fs-11">Scanned {relativeTime(lastScan)}</span>}
+        <div className="home-head-actions">
+          {lastScan && <span className="home-scan-time">Scanned {relativeTime(lastScan)}</span>}
           <button className="btn sm" disabled={scanning} onClick={() => void scan()} title="Re-scan all known repositories">
-            {scanning ? <Spinner size={12} /> : <RefreshCw size={13} />} {scanning ? 'Scanning…' : 'Scan now'}
+            {scanning ? <Spinner size={13} /> : <RefreshCw size={14} />} {scanning ? 'Scanning…' : 'Scan now'}
           </button>
         </div>
       </div>
 
-      <div className="home-stats">
-        {statCards.map((c) => (
-          <button key={c.id} className={`home-stat tone-${c.tone} ${filter === c.id ? 'active' : ''}`} onClick={() => setFilter(c.id)} title={`Show ${c.label.toLowerCase()}`}>
-            <span className="hs-icon">{c.icon}</span>
-            <span className="hs-main">
-              <span className="hs-value">{c.count}</span>
-              <span className="hs-label">{c.label}</span>
-            </span>
-          </button>
-        ))}
+      <div className={`focus-goal ${counts.total > 0 && counts.attention === 0 ? 'goal-done' : ''}`}>
+        <span className="fg-icon"><Target size={18} /></span>
+        <div className="fg-copy">
+          <b>{goalTitle}</b>
+          <span>{goalHint}</span>
+        </div>
+        {counts.total > 0 && (
+          <div className="fg-progress" aria-label={`${counts.clean} of ${counts.total} repositories clear`}>
+            <div className="fg-progress-label"><span>Goal progress</span><b>{counts.clean} / {counts.total} clear</b></div>
+            <div className="fg-bar"><span style={{ width: `${goalPct}%` }} /></div>
+          </div>
+        )}
       </div>
 
-      <div className="home-toolbar">
-        <div className="commit-search u-flex-1-1-220 u-min-w-190 u-h-32">
-          <Search size={13} color="var(--text-4)" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search repository, branch, status…" className="u-w-100pct" />
-          {search && <button className="icon-btn xs" onClick={() => setSearch('')} title="Clear search"><X size={12} /></button>}
-        </div>
-        <div className="segmented">
-          {([
-            ['attention', `Needs attention (${counts.attention})`],
-            ['all', `All (${counts.total})`],
-            ['clean', `Clean (${counts.clean})`],
-          ] as [HomeFilter, string][]).map(([id, label]) => (
-            <button key={id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}</button>
-          ))}
-        </div>
-        {s.workspaces.length > 0 && (
-          <select className="select u-w-auto u-min-w-140 u-p-6-26-6-8" value={workspaceFilter} onChange={(e) => setWorkspaceFilter(e.target.value)}>
-            <option value="all">All repo groups</option>
-            {s.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.repoPaths.length})</option>)}
-          </select>
-        )}
-        {(search || workspaceFilter !== 'all' || filter === 'pull') && (
-          <button className="mini-btn" onClick={resetFilters}><X size={11} /> Clear</button>
-        )}
-      </div>
+      {counts.total > 0 && (
+        <>
+          <div className="home-stats">
+            {statCards.map((c) => (
+              <button key={c.id} className={`home-stat tone-${c.tone} ${filter === c.id ? 'active' : ''}`} onClick={() => setFilter(c.id)} title={`Show ${c.label.toLowerCase()}`}>
+                <span className="hs-icon">{c.icon}</span>
+                <span className="hs-main">
+                  <span className="hs-value">{c.count}</span>
+                  <span className="hs-label">{c.label}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="home-toolbar">
+            <div className="commit-search home-search">
+              <Search size={15} color="var(--text-4)" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search repository, branch or status…" />
+              {search && <button className="icon-btn xs" onClick={() => setSearch('')} title="Clear search"><X size={12} /></button>}
+            </div>
+            <div className="segmented home-filter-tabs">
+              {([
+                ['attention', `Needs attention (${counts.attention})`],
+                ['all', `All (${counts.total})`],
+                ['clean', `Clean (${counts.clean})`],
+              ] as [HomeFilter, string][]).map(([id, label]) => (
+                <button key={id} className={filter === id ? 'active' : ''} onClick={() => setFilter(id)}>{label}</button>
+              ))}
+            </div>
+            {s.workspaces.length > 0 && (
+              <select className="select home-group-select" value={workspaceFilter} onChange={(e) => setWorkspaceFilter(e.target.value)}>
+                <option value="all">All repo groups</option>
+                {s.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.repoPaths.length})</option>)}
+              </select>
+            )}
+            {(search || workspaceFilter !== 'all' || filter === 'pull') && (
+              <button className="mini-btn" onClick={resetFilters}><X size={12} /> Clear</button>
+            )}
+          </div>
+        </>
+      )}
 
       {rows.length === 0 ? (
-        <div className="clean-state u-m-4-0-0">
-          <FolderGit2 size={22} />
-          <strong>No repositories yet</strong>
-          <span>Open, clone or initialize a repository to see its status and next actions here.</span>
+        <div className="focus-empty">
+          <div className="focus-empty-main">
+            <span className="focus-step-label">Start here</span>
+            <h3>Open your first repository</h3>
+            <p>Pick a project on this computer or clone one. Once it is open, Today's Focus will always show the single next step that matters: review, commit, pull or push.</p>
+            <div className="focus-empty-actions">
+              <button className="btn primary" onClick={() => void s.openRepoDialog()}><FolderOpen size={16} /> Open a Repository</button>
+              <button className="btn" onClick={() => s.openCustomModal('folder-import')}><FolderSearch size={15} /> Import Folder</button>
+              <button className="btn ghost" onClick={() => s.openCustomModal('clone')}><Download size={15} /> Clone</button>
+            </div>
+          </div>
+          <div className="focus-empty-steps" aria-label="How AtlasGit helps">
+            <div><span className="fes-num">1</span><span><b>Open</b><small>Choose a local repository or import a folder of projects.</small></span></div>
+            <div><span className="fes-num">2</span><span><b>Review &amp; commit</b><small>See changed files, stage them and commit with a clear message.</small></span></div>
+            <div><span className="fes-num">3</span><span><b>Sync</b><small>Pull newer commits, then push yours. The goal bar turns green.</small></span></div>
+          </div>
         </div>
       ) : shown.length === 0 ? (
-        <div className="clean-state u-m-4-0-0">
-          <CheckCircle2 size={22} color="var(--success)" />
+        <div className="clean-state focus-clear">
+          <span className="focus-clear-icon"><CheckCircle2 size={26} /></span>
           <strong>{filter === 'attention' ? 'All caught up — nothing needs attention' : filter === 'clean' ? 'No clean repositories yet' : 'No repositories match these filters'}</strong>
           <span>
             {filter === 'attention'
-              ? `${counts.total} repositor${counts.total === 1 ? 'y is' : 'ies are'} clean and in sync with their remotes.`
+              ? `${counts.total} repositor${counts.total === 1 ? 'y is' : 'ies are'} clean and in sync with their remotes. You are ready for the next task.`
               : 'Try a different search, repo group or filter.'}
           </span>
           <div className="row u-mt-4">
@@ -349,8 +388,10 @@ export function RepoActionCenter() {
         </div>
       )}
       <div className="home-center-foot">
-        <span><AlertTriangle size={11} /> Only the current branch is checked. Fetch/pull may reveal more remote commits.</span>
-        <button className="link-btn" onClick={() => s.newTab('repo-management')}>Manage repositories & repo groups <ArrowUpRight size={11} /></button>
+        {counts.total === 0
+          ? <span><AlertTriangle size={13} /> Local Git only — nothing is uploaded or fetched during a scan.</span>
+          : <span><AlertTriangle size={13} /> Only the current branch is checked. Fetch or pull may reveal more remote commits.</span>}
+        <button className="link-btn" onClick={() => s.newTab('repo-management')}>Manage repositories &amp; repo groups <ArrowUpRight size={13} /></button>
       </div>
     </section>
   );

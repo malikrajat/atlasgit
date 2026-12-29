@@ -1,10 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, ChevronRight, Cloud, Copy, Download, Edit3, ExternalLink, FolderGit2, FolderOpen, GitBranch, Globe, Layers,
-  Pencil, Plus, RefreshCw, Search, Star, Trash2, Upload, Users, X, ArrowDownToLine, Play, RotateCcw, GitMerge,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Bookmark,
+  Cloud,
+  Download,
+  ExternalLink,
+  FolderGit2,
+  FolderOpen,
+  FolderSearch,
+  GitBranch,
+  Layers,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Star,
+  Trash2,
+  Users,
+  X,
+  ArrowDownToLine,
+  GitMerge,
 } from 'lucide-react';
 import { useApp } from '../store';
-import type { KnownRepo, SharedWorkspace, TabState, Workspace } from '../../shared/types';
+import type { KnownRepo, SharedWorkspace, TabState } from '../../shared/types';
 import { knownRepoWebLink } from '../../shared/repoUrl';
 import { relativeTime } from '../utils/format';
 import { analyzeRepo } from '../utils/repoActions';
@@ -37,7 +58,7 @@ const HOSTING_ACCOUNT_KINDS = ['github', 'github-enterprise', 'gitlab', 'gitlab-
 
 export function RepoManagementPage({ tab }: { tab: TabState }) {
   const s = useApp();
-  const [selected, setSelected] = useState<string>(String(tab.data?.workspaceId ?? 'all'));
+  const [selected, setSelected] = useState<string>(typeof tab.data?.workspaceId === 'string' && tab.data.workspaceId ? tab.data.workspaceId : 'all');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<RepoSortState | null>(null);
   const [groupBy, setGroupBy] = useState<RepoGroupBy>('none');
@@ -58,6 +79,16 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
 
   useEffect(() => { void loadShared(); }, [loadShared]);
   useEffect(() => { void s.refreshKnownRepos(); }, []);
+  useEffect(() => {
+    const ws = tab.data?.workspaceId;
+    setSelected(typeof ws === 'string' && ws ? ws : 'all');
+  }, [tab.data?.workspaceId]);
+
+  const openRepoTabPaths = useMemo(() => new Set(
+    s.tabs.filter((t) => t.kind === 'repo' && t.repoPath).map((t) => (t.repoPath as string).replace(/\\/g, '/').toLowerCase()),
+  ), [s.tabs]);
+  const openRepoTabCount = s.tabs.filter((t) => t.kind === 'repo' && !t.pinned).length;
+  const isRepoOpen = (path: string): boolean => openRepoTabPaths.has(path.replace(/\\/g, '/').toLowerCase());
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -229,7 +260,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
   };
 
   return (
-    <div className="page">
+    <div className="page rm-page">
       <div className="page-inner">
         <div className="page-header">
           <div className="ph-icon"><FolderGit2 size={24} /></div>
@@ -238,6 +269,9 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
             <p>Manage known repositories, bookmarks, aliases, local repo groups and organization-shared repo groups. Run multi-repository fetch and pull with per-repository results.</p>
           </div>
           <div className="page-actions">
+            <button className="btn" onClick={() => s.newTab('remote-repo')} title="Browse and manage remote GitHub repositories, releases, rules, access, Pages and insights without cloning"><Cloud size={14} /> GitHub Remote</button>
+            <button className="btn" onClick={() => s.newTab('github-hub')} title="Open GitHub Hub for notifications, organizations, audit/SSO, Gists, Sponsors, Copilot and Marketplace/Apps"><Users size={14} /> GitHub Hub</button>
+            <button className="btn" onClick={() => s.openCustomModal('folder-import')} title="Scan a master folder and import every Git repository inside it at once"><FolderSearch size={14} /> Import Folder</button>
             <button className="btn" disabled={Boolean(bulk)} onClick={() => void s.refreshKnownRepos()}><RefreshCw size={14} className={bulk ? 'spin' : ''} /> Refresh All</button>
             <button className="btn" disabled={Boolean(bulk)} onClick={() => void runBulk('fetch')}><Download size={14} /> Fetch all remotes</button>
             <button className="btn primary" disabled={Boolean(bulk)} onClick={() => void startPullAll()}><ArrowDownToLine size={14} /> Pull All</button>
@@ -260,7 +294,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
         <div className="rm-layout">
           <div className="stack">
             <div className="side-card">
-              <h3><FolderGit2 size={13} /> Local Repo Groups <span className="grow" /><button className="icon-btn xs" title="New repo group" onClick={() => openWorkspaceForm()}><Plus size={14} /></button></h3>
+              <h3><FolderGit2 size={13} /> Local Repo Groups <span className="grow" /><button className="icon-btn xs" title="Open the dedicated Repo Groups page" onClick={() => s.newTab('repo-groups')}><Layers size={13} /></button><button className="icon-btn xs" title="New repo group" onClick={() => openWorkspaceForm()}><Plus size={14} /></button></h3>
               <button className={`ws-item ${selected === 'all' ? 'active' : ''}`} onClick={() => setSelected('all')}><Layers size={14} /><span className="ws-name">All Repositories</span><span className="dim">{s.knownRepos.length}</span></button>
               <button className={`ws-item ${selected === 'unassigned' ? 'active' : ''}`} onClick={() => setSelected('unassigned')}><FolderOpen size={14} /><span className="ws-name">Unassigned</span><span className="dim">{s.knownRepos.filter((r) => !r.workspaceId).length}</span></button>
               {s.workspaces.map((ws) => (
@@ -307,11 +341,19 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                 </label>
                 <span className="grow" />
                 <span className="dim u-fs-11-5">{rows.length} repositor{rows.length === 1 ? 'y' : 'ies'} in {scopeLabel}</span>
+                {openRepoTabCount > 0 && (
+                  <button className="mini-btn" title="Close every repository tab to tidy the tab bar. Repositories stay listed here and can be reopened anytime." onClick={() => s.closeRepoTabs()}>
+                    <X size={12} /> Close {openRepoTabCount} repo tab{openRepoTabCount === 1 ? '' : 's'}
+                  </button>
+                )}
                 <button className="mini-btn" onClick={() => void s.openRepoDialog()}><FolderOpen size={12} /> Open Repo…</button>
               </div>
               {rows.length === 0 ? (
-                <EmptyState icon={<FolderGit2 size={22} />} title={s.knownRepos.length === 0 ? 'No repositories yet' : 'No repositories in this view'} actions={<button className="btn primary sm" onClick={() => void s.openRepoDialog()}><FolderOpen size={13} /> Open Repository</button>}>
-                  {s.knownRepos.length === 0 ? 'Open, clone or initialize repositories. They will be listed here with live branch and status information.' : 'Try a different repo group filter or clear the search box.'}
+                <EmptyState icon={<FolderGit2 size={22} />} title={s.knownRepos.length === 0 ? 'No repositories yet' : 'No repositories in this view'} actions={<>
+                  <button className="btn primary sm" onClick={() => void s.openRepoDialog()}><FolderOpen size={13} /> Open Repository</button>
+                  <button className="btn sm" onClick={() => s.openCustomModal('folder-import')}><FolderSearch size={13} /> Import Folder</button>
+                </>}>
+                  {s.knownRepos.length === 0 ? 'Open, clone, initialize or import a whole folder of Git repositories. They will be listed here with live branch and status information.' : 'Try a different repo group filter or clear the search box.'}
                 </EmptyState>
               ) : (
                 <table className="data-table">
@@ -345,7 +387,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                           <tr key={r.path}>
                             <td><button className="icon-btn xs" title={r.bookmark ? 'Remove bookmark' : 'Bookmark repository'} onClick={() => void toggleBookmark(r)}><Star size={14} color={r.bookmark ? 'var(--tag)' : undefined} fill={r.bookmark ? 'var(--tag)' : 'none'} /></button></td>
                             <td>
-                              <div className="cell-main"><FolderGit2 size={14} color="var(--accent)" /><button onClick={() => { if (r.missing) s.toast('warning', 'Repository path is missing', r.path); else void s.openRepo(r.path); }} className="u-text-left">{repoDisplayName(r)}</button>{r.missing && <span className="badge red">missing</span>}</div>
+                              <div className="cell-main"><FolderGit2 size={14} color="var(--accent)" /><button onClick={() => { if (r.missing) s.toast('warning', 'Repository path is missing', r.path); else void s.openRepo(r.path); }} className="u-text-left">{repoDisplayName(r)}</button>{r.missing && <span className="badge red">missing</span>}{!r.missing && isRepoOpen(r.path) && <span className="badge blue" title="This repository currently has an open tab">open tab</span>}</div>
                               <div className="cell-sub" title={r.path}>{r.path}</div>
                             </td>
                             <td>

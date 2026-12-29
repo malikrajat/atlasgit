@@ -6,7 +6,7 @@
 
 Command: `cargo test --manifest-path src-tauri/Cargo.toml`
 
-Current result: **18 test functions passing, 0 failed** plus two harness-less helper binaries that `cargo test` builds and runs as no-ops (latest pass added `tests/conflict_rebase_flow.rs` — 5 tests — and a plain-terminal test in `tests/agent_sessions.rs`; see `docs/REBASE_AND_CONFLICT_UX.md`):
+Current result (2026-12-27, Phase 1, 2, 4 & 5 hardening/cleanup): **full `cargo test --no-fail-fast` suite passing on Windows (106 passed, 0 failed; includes new `tests/phase1_security.rs` and `tests/phase2_hardening.rs`)**, plus **86 Vitest unit/integration tests** and **7 Team Server tests**, `npm run typecheck` (strict, with `noUnusedLocals`/`noUnusedParameters` enabled for the renderer), `npm run build:renderer`, `npm run check:provenance`, `cargo fmt --check` (Rust workspace formatted), `cargo clippy --all-targets -- -D warnings` (zero compiler/clippy warnings), `npm audit` (0 vulnerabilities) and `cargo audit` (0 unignored vulnerabilities). Earlier note: **18 test functions passing, 0 failed** plus two harness-less helper binaries that `cargo test` builds and runs as no-ops (latest pass added `tests/conflict_rebase_flow.rs` — 5 tests — and a plain-terminal test in `tests/agent_sessions.rs`; see `docs/REBASE_AND_CONFLICT_UX.md`):
 
 | Test target | Tests | Covers |
 |---|---|---|
@@ -53,7 +53,7 @@ The previous implementation's Vitest suite (`tests/unit/graph-diff.test.ts`, `te
 
 Command: `npx tauri build --bundles nsis` (release LTO build, NSIS current-user installer). The bundled app is the latest frontend + Rust backend (including AI catalog/recompose/stash, providers, agent restart guard and the GraphView stale-selection fix).
 
-- The Windows installer is built locally with `npm run dist:win:exe` and written to `release/atlasgit_1.17.0_x64-setup.exe`.
+- The Windows installer is built locally with `npm run dist:win:exe` and written to `release/atlasgit_2.0.0_x64-setup.exe`.
 - Release-app UI smoke in this pass (`tools/tauri-revise-smoke.mjs` against the rebuilt release exe with isolated data dir): toolbar → Revise on Top wizard showed commit preview + conflict heads-up for `a.txt`; real rebase paused in conflict editor with guide + deterministic suggestion; applying suggestions, auto-advancing to the next conflicted file, Save & Mark Resolved and Continue rebase completed; plain terminal opened a live Windows PowerShell session in the repository folder (`isTerminal`, status `running`, xterm rendered); Preferences ▸ Editor & In-App Terminal opened; **0 console/page errors**. Screenshots `.tmp/screenshots/90-revise-wizard.png`, `91-conflict-guide-suggestion.png`, `92-plain-terminal.png`.
 - Earlier installer evidence (pre-rebase-pass build) remains valid for NSIS install/uninstall mechanics:
 - Installers are build outputs and are never committed; see `THIRD_PARTY_NOTICES.md` for dependency licenses.

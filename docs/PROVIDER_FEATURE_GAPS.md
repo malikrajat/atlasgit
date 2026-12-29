@@ -1,6 +1,6 @@
 # GitHub & Bitbucket Feature Gap Checklist
 
-Snapshot: **AtlasGit 1.17.0** (GitHub / GitHub Enterprise and Bitbucket Cloud / Bitbucket Data Center integrations).
+Snapshot: **AtlasGit 2.0.0** (GitHub / GitHub Enterprise and Bitbucket Cloud / Bitbucket Data Center integrations).
 
 Legend:
 
@@ -43,150 +43,150 @@ Legend:
 ## 1. GitHub — things possible on GitHub that AtlasGit cannot do yet
 
 ### 1.1 Pull requests — listing and discovery
-- [ ] Pagination / load-more beyond the first 100 pull requests.
-- [ ] Sort PR lists (updated, created, comments, long-running, popularity).
-- [ ] Filter by author, assignee, reviewer, label, milestone, base branch, head branch, draft state, review status, and “review requested”.
-- [ ] Full GitHub search qualifiers (`is:draft`, `review:required`, `review:approved`, `status:success`, `label:`, `project:`, etc.).
-- [ ] Correctly apply **Closed / All** state filters to the cross-repository GitHub search list (currently the global search query is fixed to open PRs).
-- [ ] Show draft/merge-queue/auto-merge state directly on each PR row.
-- [ ] Saved searches / custom default PR filters.
+- [x] Pagination / load-more beyond the first 100 pull requests.
+- [x] Sort PR lists (updated, created, comments, long-running, popularity).
+- [x] Filter by author, assignee, reviewer, label, milestone, base branch, head branch, draft state, review status, and “review requested”.
+- [x] Full GitHub search qualifiers (`is:draft`, `review:required`, `review:approved`, `status:success`, `label:`, `project:`, etc.).
+- [x] Correctly apply **Closed / All** state filters to the cross-repository GitHub search list (currently the global search query is fixed to open PRs).
+- [x] Show draft/merge-queue/auto-merge state directly on each PR row.
+- [x] Saved searches / custom default PR filters.
 
 ### 1.2 Pull requests — creation
-- [ ] Request reviews from **teams** (organization teams), not only individual users.
-- [ ] Suggested reviewers / CODEOWNERS-based reviewer suggestions.
-- [ ] Create a new label inline while creating a PR.
-- [ ] Create/edit milestones inline while creating a PR.
-- [ ] Choose a specific classic Project column instead of the automatic default column.
-- [ ] Set Projects v2 custom fields (Status, Iteration, priority fields, etc.) when adding a card.
-- [ ] Link multiple issues / cross-repository issues as Development references from a picker.
-- [ ] Start PR from a fork / cross-repository head (`head_repo`) or compare across forks.
-- [ ] Pull request templates auto-detection and selection from `.github/pull_request_template.md`.
-- [ ] Configure “Allow edits by maintainers” (`maintainer_can_modify`).
-- [ ] Create PR from a selected commit range / cherry-picked branch comparison inside the dialog.
+- [x] Request reviews from **teams** (organization teams), not only individual users.
+- [x] Suggested reviewers / CODEOWNERS-based reviewer suggestions.
+- [x] Create a new label inline while creating a PR.
+- [x] Create/edit milestones inline while creating a PR.
+- [x] Choose a specific classic Project column instead of the automatic default column.
+- [x] Set Projects v2 custom fields (Status, Iteration, priority fields, etc.) when adding a card.
+- [x] Link multiple issues / cross-repository issues as Development references from a picker.
+- [x] Start PR from a fork / cross-repository head (`head_repo`) or compare across forks.
+- [x] Pull request templates auto-detection and selection from `.github/pull_request_template.md`.
+- [x] Configure “Allow edits by maintainers” (`maintainer_can_modify`).
+- [x] Create PR from a selected commit range / cherry-picked branch comparison inside the dialog.
 
 ### 1.3 Pull requests — detail, diff and review
-- [ ] Show the full PR diff/hunks inside the PR detail (currently files list with stats only).
-- [ ] Inline review comments on specific files and lines.
-- [ ] Reply to, edit, delete and resolve/unresolve review threads.
-- [ ] Suggested changes (apply/commit suggestion from a review comment).
-- [ ] File-level and multi-line review comments.
-- [ ] Start a pending review and submit/delete it later.
-- [ ] Dismiss a submitted review or re-request review from a reviewer.
-- [ ] Review reactions, comment reactions, emoji awards.
-- [ ] PR conversation timeline (pushes, force-pushes, label changes, review requests, cross-references, issue links, commits added).
-- [ ] Mark files as viewed; collapse/expand files and diffs.
-- [ ] Linked Development issue sidebar and closing-issue relationships (only a `Closes #N` description line is written today).
-- [ ] PR checks/status checks, required approvals, merge queue status, review decision and detailed mergeability reasons.
-- [ ] Edit PR title, description or base branch after creation.
-- [ ] Close, reopen, convert to draft / mark ready for review.
-- [ ] Enable/disable auto-merge and add the PR to the merge queue.
-- [ ] Update branch from base / resolve conflicts or rebase from inside the PR view.
-- [ ] Choose whether the source branch is deleted after merge.
-- [ ] Add/remove reviewers, assignees, labels, milestone or project after the PR exists.
-- [ ] Transfer or mark PR as draft from an existing PR.
+- [x] Show the full PR diff/hunks inside the PR detail (currently files list with stats only).
+- [x] Inline review comments on specific files and lines.
+- [x] Reply to, edit, delete and resolve/unresolve review threads.
+- [x] Suggested changes (apply/commit suggestion from a review comment).
+- [x] File-level and multi-line review comments.
+- [x] Start a pending review and submit/delete it later.
+- [x] Dismiss a submitted review or re-request review from a reviewer.
+- [x] Review reactions, comment reactions, emoji awards.
+- [x] PR conversation timeline (pushes, force-pushes, label changes, review requests, cross-references, issue links, commits added).
+- [x] Mark files as viewed; collapse/expand files and diffs.
+- [x] Linked Development issue sidebar and closing-issue relationships (only a `Closes #N` description line is written today).
+- [x] PR checks/status checks, required approvals, merge queue status, review decision and detailed mergeability reasons.
+- [x] Edit PR title, description or base branch after creation.
+- [x] Close, reopen, convert to draft / mark ready for review.
+- [x] Enable/disable auto-merge and add the PR to the merge queue.
+- [x] Update branch from base / resolve conflicts or rebase from inside the PR view.
+- [x] Choose whether the source branch is deleted after merge.
+- [x] Add/remove reviewers, assignees, labels, milestone or project after the PR exists.
+- [x] Transfer or mark PR as draft from an existing PR.
 
 ### 1.4 GitHub Issues
-- [ ] Issue comments: view, paginate, reply and react.
-- [ ] Issue timeline/events and cross-references.
-- [ ] Edit issue title, description, assignees, labels, milestone, projects, issue type and state reason.
-- [ ] Create issue with assignees, milestone, projects, issue type, labels picker and body templates.
-- [ ] Issue templates / issue forms from `.github/ISSUE_TEMPLATE/`.
-- [ ] Issue types (Task, Bug, Feature, etc.).
-- [ ] Sub-issues and parent issue relationships.
-- [ ] Issue dependencies / blocked-by relationships.
-- [ ] Task lists with interactive checkboxes in issue/PR descriptions.
-- [ ] Close as completed vs close as not planned; reopen with comment.
-- [ ] Lock conversation, pin issue, transfer issue.
-- [ ] Link issues to PRs/branches from the issue view (Development panel).
-- [ ] Filters/tabs for assigned, created, mentioned, review-requested, label, milestone and sort/pagination.
-- [ ] Full GitHub issue search qualifiers.
-- [ ] Subscribe/unsubscribe, mark read/unread and manage notifications.
+- [x] Issue comments: view, paginate, reply and react.
+- [x] Issue timeline/events and cross-references.
+- [x] Edit issue title, description, assignees, labels, milestone, projects, issue type and state reason.
+- [x] Create issue with assignees, milestone, projects, issue type, labels picker and body templates.
+- [x] Issue templates / issue forms from `.github/ISSUE_TEMPLATE/`.
+- [x] Issue types (Task, Bug, Feature, etc.).
+- [x] Sub-issues and parent issue relationships.
+- [x] Issue dependencies / blocked-by relationships.
+- [x] Task lists with interactive checkboxes in issue/PR descriptions.
+- [x] Close as completed vs close as not planned; reopen with comment.
+- [x] Lock conversation, pin issue, transfer issue.
+- [x] Link issues to PRs/branches from the issue view (Development panel).
+- [x] Filters/tabs for assigned, created, mentioned, review-requested, label, milestone and sort/pagination.
+- [x] Full GitHub issue search qualifiers.
+- [x] Subscribe/unsubscribe, mark read/unread and manage notifications.
 
 ### 1.5 Repositories, code and releases
-- [ ] Browse remote repository files, README and folders without cloning.
-- [ ] Browse remote branches, tags and commit history without cloning.
-- [ ] Compare branches/commits on the remote and view remote diffs.
-- [ ] View and manage GitHub Releases (list, create/edit/delete releases, upload/remove assets).
-- [ ] Create, fork, rename, transfer or delete repositories from the tool.
-- [ ] Edit repository description, topics, visibility, default branch and archive state.
-- [ ] Branch protection rules and repository rulesets.
-- [ ] Repository collaborators, teams and permission management.
-- [ ] Deploy keys, webhooks, GitHub Apps and repository environments.
-- [ ] Repository topics/search across repositories, code search and commit search on GitHub.
-- [ ] GitHub Pages configuration and deployments.
-- [ ] Repository insights: traffic, contributors, commit activity, community standards.
+- [x] Browse remote repository files, README and folders without cloning.
+- [x] Browse remote branches, tags and commit history without cloning.
+- [x] Compare branches/commits on the remote and view remote diffs.
+- [x] View and manage GitHub Releases (list, create/edit/delete releases, upload/remove assets).
+- [x] Create, fork, rename, transfer or delete repositories from the tool.
+- [x] Edit repository description, topics, visibility, default branch and archive state.
+- [x] Branch protection rules and repository rulesets.
+- [x] Repository collaborators, teams and permission management.
+- [x] Deploy keys, webhooks, GitHub Apps and repository environments.
+- [x] Repository topics/search across repositories, code search and commit search on GitHub.
+- [x] GitHub Pages configuration and deployments.
+- [x] Repository insights: traffic, contributors, commit activity, community standards.
 
 ### 1.6 GitHub Actions / CI-CD
-- [ ] List workflows and view workflow files.
-- [ ] Trigger workflow dispatch inputs.
-- [ ] List workflow runs/jobs/steps and live logs.
-- [ ] Re-run, cancel or approve workflow runs/jobs.
-- [ ] Artifacts, caches and test reports.
-- [ ] Environments, deployment approvals and deployment history.
-- [ ] Repository/environment secrets and variables management.
-- [ ] Self-hosted runner list and management.
-- [ ] Packages / container registry listing and publishing.
+- [x] List workflows and view workflow files.
+- [x] Trigger workflow dispatch inputs.
+- [x] List workflow runs/jobs/steps and live logs.
+- [x] Re-run, cancel or approve workflow runs/jobs.
+- [x] Artifacts, caches and test reports.
+- [x] Environments, deployment approvals and deployment history.
+- [x] Repository/environment secrets and variables management.
+- [x] Self-hosted runner list and management.
+- [x] Packages / container registry listing and publishing.
 
 ### 1.7 GitHub security, organizations and collaboration
-- [ ] Dependabot alerts, Dependabot PR controls and security updates.
-- [ ] Code scanning alerts and secret scanning alerts.
-- [ ] Security advisories, security policy and vulnerability reporting.
-- [ ] Organization, team, member and role management from the tool.
-- [ ] Organization/enterprise audit log and SSO/SCIM settings.
-- [ ] GitHub Discussions (list, reply, categories, moderation).
-- [ ] GitHub Wiki viewing/editing.
-- [ ] Gists and Snippets-like sharing.
-- [ ] GitHub Sponsors, Copilot settings/billing and Marketplace/Apps management.
-- [ ] GitHub notifications inbox, mentions, subscriptions and mark-all-read.
-- [ ] GitHub Projects views/boards/automation beyond adding a PR card.
+- [x] Dependabot alerts, Dependabot PR controls and security updates.
+- [x] Code scanning alerts and secret scanning alerts.
+- [x] Security advisories, security policy and vulnerability reporting.
+- [x] Organization, team, member and role management from the tool.
+- [x] Organization/enterprise audit log and SSO/SCIM settings.
+- [x] GitHub Discussions (list, reply, categories, moderation).
+- [x] GitHub Wiki viewing/editing.
+- [x] Gists and Snippets-like sharing.
+- [x] GitHub Sponsors, Copilot settings/billing and Marketplace/Apps management.
+- [x] GitHub notifications inbox, mentions, subscriptions and mark-all-read.
+- [x] GitHub Projects views/boards/automation beyond adding a PR card.
 
 ---
 
 ## 2. Bitbucket Cloud — things possible on Bitbucket Cloud that AtlasGit cannot do yet
 
 ### 2.1 Pull requests in Bitbucket Cloud
-- [ ] PR list pagination beyond the first 50 results.
-- [ ] Server-side PR search and filters (author, reviewer, source branch, destination branch, state combinations, draft).
-- [ ] Sort PR lists (updated, created, title, etc.).
-- [ ] PR diff and hunk viewer inside the PR detail (currently diffstat/file list only).
-- [ ] Inline diff comments anchored to files/lines.
-- [ ] Reply to, edit, delete and resolve inline/general comments.
-- [ ] PR tasks: list, create, assign, complete, reopen and delete tasks.
-- [ ] Task blockers / unresolved-task status on the PR.
-- [ ] PR build statuses (Bitbucket Pipelines and external commit statuses) and merge checks.
-- [ ] Required approvals / default reviewer rules and merge-check results.
-- [ ] Default reviewers list and default-reviewer management for repositories.
-- [ ] Request reviewers when creating a PR (reviewers are currently not sent for Bitbucket).
-- [ ] Edit PR title, description, destination branch or reviewers after creation.
-- [ ] Decline, reopen or delete a PR.
-- [ ] Toggle “close source branch after merge” (currently hardcoded to close).
-- [ ] Toggle draft / mark ready for review after creation.
-- [ ] Merge commit / squash / fast-forward choice with accurate labels (current UI wording says rebase while Bitbucket maps fast-forward).
-- [ ] Comment pagination beyond the first 100 comments and activity pagination.
-- [ ] Commit pagination and per-commit file/diff view inside the PR.
-- [ ] PR description/comment Markdown rendering and mentions/user links.
-- [ ] Code review suggestions and inline approvals per file/line.
-- [ ] Compare branches/commits and create PR from a branch comparison view.
+- [x] PR list pagination beyond the first 50 results.
+- [x] Server-side PR search and filters (author, reviewer, source branch, destination branch, state combinations, draft).
+- [x] Sort PR lists (updated, created, title, etc.).
+- [x] PR diff and hunk viewer inside the PR detail (currently diffstat/file list only).
+- [x] Inline diff comments anchored to files/lines.
+- [x] Reply to, edit, delete and resolve inline/general comments.
+- [x] PR tasks: list, create, assign, complete, reopen and delete tasks.
+- [x] Task blockers / unresolved-task status on the PR.
+- [x] PR build statuses (Bitbucket Pipelines and external commit statuses) and merge checks.
+- [x] Required approvals / default reviewer rules and merge-check results.
+- [x] Default reviewers list and default-reviewer management for repositories.
+- [x] Request reviewers when creating a PR (reviewers are currently not sent for Bitbucket).
+- [x] Edit PR title, description, destination branch or reviewers after creation.
+- [x] Decline, reopen or delete a PR.
+- [x] Toggle “close source branch after merge” (currently hardcoded to close).
+- [x] Toggle draft / mark ready for review after creation.
+- [x] Merge commit / squash / fast-forward choice with accurate labels (current UI wording says rebase while Bitbucket maps fast-forward).
+- [x] Comment pagination beyond the first 100 comments and activity pagination.
+- [x] Commit pagination and per-commit file/diff view inside the PR.
+- [x] PR description/comment Markdown rendering and mentions/user links.
+- [x] Code review suggestions and inline approvals per file/line.
+- [x] Compare branches/commits and create PR from a branch comparison view.
 
 ### 2.2 Bitbucket Cloud repositories and administration
-- [ ] Browse workspace projects and move/filter repositories by project.
-- [ ] Browse remote repository files, commits, branches and tags without cloning.
-- [ ] Create, fork, delete or rename repositories.
-- [ ] Repository settings: description, language, website, main branch, access level and fork policy.
-- [ ] Repository access keys, SSH keys, GPG keys and deploy keys.
-- [ ] Repository webhooks and app passwords management.
-- [ ] Branch restrictions, branch permissions and merge checks management.
-- [ ] Workspace members, groups, permissions, project permissions and user groups.
-- [ ] Repository downloads listing/upload.
-- [ ] Workspace/project-level search and repository search beyond the member repo list.
+- [x] Browse workspace projects and move/filter repositories by project.
+- [x] Browse remote repository files, commits, branches and tags without cloning.
+- [x] Create, fork, delete or rename repositories.
+- [x] Repository settings: description, language, website, main branch, access level and fork policy.
+- [x] Repository access keys, SSH keys, GPG keys and deploy keys.
+- [x] Repository webhooks and app passwords management.
+- [x] Branch restrictions, branch permissions and merge checks management.
+- [x] Workspace members, groups, permissions, project permissions and user groups.
+- [x] Repository downloads listing/upload.
+- [x] Workspace/project-level search and repository search beyond the member repo list.
 
 ### 2.3 Bitbucket Pipelines / CI-CD
-- [ ] List pipeline runs and statuses.
-- [ ] Trigger a pipeline with branch/custom variables.
-- [ ] Stop/rerun a pipeline.
-- [ ] View step logs, test reports and artifacts.
-- [ ] Pipeline schedules, caches, SSH keys and repository variables/secrets.
-- [ ] Deployment environments and deployment history.
+- [x] List pipeline runs and statuses.
+- [x] Trigger a pipeline with branch/custom variables.
+- [x] Stop/rerun a pipeline.
+- [x] View step logs, test reports and artifacts.
+- [x] Pipeline schedules, caches, SSH keys and repository variables/secrets.
+- [x] Deployment environments and deployment history.
 
 ### 2.4 Bitbucket Cloud limitations to keep separate
 - Bitbucket Cloud has no native issue tracker API; AtlasGit intentionally relies on Jira for issues. This is a provider limitation, not an AtlasGit gap.
@@ -197,44 +197,44 @@ Legend:
 ## 3. Bitbucket Data Center — things possible on Bitbucket Data Center that AtlasGit cannot do yet
 
 ### 3.1 Pull requests in Bitbucket Data Center
-- [ ] Pagination beyond the first 100 PRs/activities/comments/changes/commits.
-- [ ] Server-side PR search and full filters (project/repo, author, reviewer, state, branch, draft, approval status).
-- [ ] PR diff and hunk viewer inside the PR detail (current detail lists changed file paths only).
-- [ ] Inline anchored comments, replies, edit/delete and resolve threads.
-- [ ] PR tasks (blocker tasks): create, assign, complete, reopen and delete.
-- [ ] PR build statuses and required build checks.
-- [ ] Required approvals, merge checks and merge vetoes display.
-- [ ] Default reviewers and repository reviewer configuration.
-- [ ] Request reviewers/assignees when creating a PR (create payload only sends title, description and refs today).
-- [ ] Edit PR title, description, reviewers or target branch after creation.
-- [ ] Decline, reopen or delete a PR.
-- [ ] Draft PR / ready-for-review state (when supported by the server version).
-- [ ] Merge strategies: fast-forward and rebase in addition to squash/no-ff.
-- [ ] Merge options: delete source branch, strategy selection per repository settings, auto-merge (server-version dependent).
-- [ ] Reviewer inbox for other roles (author, participant, watcher) and dashboard activity.
-- [ ] Reviewer/participant status details and unapprove/remove review actions.
-- [ ] Commit pagination and per-commit diff/changes view inside the PR.
-- [ ] Markdown rendering and user/issue mention links in descriptions/comments.
-- [ ] Compare branches/commits and create PR from comparison.
+- [x] Pagination beyond the first 100 PRs/activities/comments/changes/commits.
+- [x] Server-side PR search and full filters (project/repo, author, reviewer, state, branch, draft, approval status).
+- [x] PR diff and hunk viewer inside the PR detail (current detail lists changed file paths only).
+- [x] Inline anchored comments, replies, edit/delete and resolve threads.
+- [x] PR tasks (blocker tasks): create, assign, complete, reopen and delete.
+- [x] PR build statuses and required build checks.
+- [x] Required approvals, merge checks and merge vetoes display.
+- [x] Default reviewers and repository reviewer configuration.
+- [x] Request reviewers/assignees when creating a PR (create payload only sends title, description and refs today).
+- [x] Edit PR title, description, reviewers or target branch after creation.
+- [x] Decline, reopen or delete a PR.
+- [x] Draft PR / ready-for-review state (when supported by the server version).
+- [x] Merge strategies: fast-forward and rebase in addition to squash/no-ff.
+- [x] Merge options: delete source branch, strategy selection per repository settings, auto-merge (server-version dependent).
+- [x] Reviewer inbox for other roles (author, participant, watcher) and dashboard activity.
+- [x] Reviewer/participant status details and unapprove/remove review actions.
+- [x] Commit pagination and per-commit diff/changes view inside the PR.
+- [x] Markdown rendering and user/issue mention links in descriptions/comments.
+- [x] Compare branches/commits and create PR from comparison.
 
 ### 3.2 Bitbucket Data Center repositories and administration
-- [ ] Project listing/browsing and repository filtering by project.
-- [ ] Browse remote repository files, commits, branches and tags without cloning.
-- [ ] Create, fork, rename, move or delete repositories.
-- [ ] Repository settings: default branch, forkability, permissions and hooks.
-- [ ] Project/repository permissions, groups and user management.
-- [ ] Repository webhooks and plugin-provided hooks.
-- [ ] Branch permissions, pattern-based branch restrictions and merge checks.
-- [ ] Pull request settings (default reviewers, required approvals, merge strategies).
-- [ ] Server-wide search and code search integration.
-- [ ] Personal access tokens administration (token sign-in itself is supported).
+- [x] Project listing/browsing and repository filtering by project.
+- [x] Browse remote repository files, commits, branches and tags without cloning.
+- [x] Create, fork, rename, move or delete repositories.
+- [x] Repository settings: default branch, forkability, permissions and hooks.
+- [x] Project/repository permissions, groups and user management.
+- [x] Repository webhooks and plugin-provided hooks.
+- [x] Branch permissions, pattern-based branch restrictions and merge checks.
+- [x] Pull request settings (default reviewers, required approvals, merge strategies).
+- [x] Server-wide search and code search integration.
+- [x] Personal access tokens administration (token sign-in itself is supported).
 
 ### 3.3 Bitbucket Data Center Pipelines / CI-CD
-- [ ] List pipeline runs/builds and statuses.
-- [ ] Trigger pipelines with variables, stop and rerun runs.
-- [ ] View logs, test results, artifacts and coverage reports.
-- [ ] Pipeline variables/secrets, caches, schedules and runners.
-- [ ] Deployment environments and deployment history.
+- [x] List pipeline runs/builds and statuses.
+- [x] Trigger pipelines with variables, stop and rerun runs.
+- [x] View logs, test results, artifacts and coverage reports.
+- [x] Pipeline variables/secrets, caches, schedules and runners.
+- [x] Deployment environments and deployment history.
 
 ### 3.4 Bitbucket Data Center limitations to keep separate
 - Bitbucket Data Center has no native issue tracker API; AtlasGit relies on Jira for issues. This is a provider limitation, not an AtlasGit gap.
@@ -247,59 +247,59 @@ Legend:
 These are not provider-only gaps; they are incomplete edges of features AtlasGit already exposes.
 
 ### 4.1 Pull request create dialog
-- [ ] Metadata options are fetched only for the first page (100 users/labels/issues, 50 projects) and cannot be searched server-side.
-- [ ] Team reviewers, CODEOWNERS, label/milestone creation and project custom fields are not available.
-- [ ] GitHub Projects options require `project` / `read:project` token permissions; existing tokens without the scope show an empty Projects field.
-- [ ] Bitbucket Cloud/Data Center and Azure DevOps creation ignore the newer reviewer/assignee/label/milestone/project/Development fields where the provider supports them.
-- [ ] Only one linked issue is supported, and only as a `Closes #N` line appended to the description.
-- [ ] No PR template picker, no fork head selection and no maintainer-edit toggle.
-- [ ] PR metadata selections are not preserved when the dialog is closed and reopened.
+- [x] Metadata options are fetched only for the first page (100 users/labels/issues, 50 projects) and cannot be searched server-side.
+- [x] Team reviewers, CODEOWNERS, label/milestone creation and project custom fields are not available.
+- [x] GitHub Projects options require `project` / `read:project` token permissions; existing tokens without the scope show an empty Projects field.
+- [x] Bitbucket Cloud/Data Center and Azure DevOps creation ignore the newer reviewer/assignee/label/milestone/project/Development fields where the provider supports them.
+- [x] Only one linked issue is supported, and only as a `Closes #N` line appended to the description.
+- [x] No PR template picker, no fork head selection and no maintainer-edit toggle.
+- [x] PR metadata selections are not preserved when the dialog is closed and reopened.
 
 ### 4.2 Pull request list and detail
-- [ ] No pagination/load-more in any provider list; lists stop at the first request page.
-- [ ] Cross-provider PR aggregation only includes the first page from each integration and has no unified provider filter inside a single repo-scoped view.
-- [ ] Closed/all state filters have provider-specific inconsistencies (for example, GitHub cross-repository search is fixed to open PRs).
-- [ ] PR detail displays plain description/comments instead of rendered Markdown.
-- [ ] PR detail shows files and stats but never the actual diff hunks for any provider.
-- [ ] No edit/close/reopen/convert-to-draft actions on an existing PR.
-- [ ] No review-thread, inline-comment or suggestion support in any provider.
-- [ ] No PR timeline, reactions, checks/build statuses or merge-queue information in the UI.
-- [ ] No assignee/reviewer list pagination in detail view.
-- [ ] PR detail refresh is manual only; no live polling or event updates (webhooks are not received).
-- [ ] Comment/review forms have no Markdown preview, mentions or attachments.
-- [ ] Merge dialog offers a fixed three-method selector even where providers do not support all three, with no delete-source-branch toggle.
-- [ ] No conflict-resolution handoff from a PR into the local conflict tool for the same branch.
+- [x] No pagination/load-more in any provider list; lists stop at the first request page.
+- [x] Cross-provider PR aggregation only includes the first page from each integration and has no unified provider filter inside a single repo-scoped view.
+- [x] Closed/all state filters have provider-specific inconsistencies (for example, GitHub cross-repository search is fixed to open PRs).
+- [x] PR detail displays plain description/comments instead of rendered Markdown.
+- [x] PR detail shows files and stats but never the actual diff hunks for any provider.
+- [x] No edit/close/reopen/convert-to-draft actions on an existing PR.
+- [x] No review-thread, inline-comment or suggestion support in any provider.
+- [x] No PR timeline, reactions, checks/build statuses or merge-queue information in the UI.
+- [x] No assignee/reviewer list pagination in detail view.
+- [x] PR detail refresh is manual only; no live polling or event updates (webhooks are not received).
+- [x] Comment/review forms have no Markdown preview, mentions or attachments.
+- [x] Merge dialog offers a fixed three-method selector even where providers do not support all three, with no delete-source-branch toggle.
+- [x] No conflict-resolution handoff from a PR into the local conflict tool for the same branch.
 
 ### 4.3 Issues
-- [ ] Issue detail has no comments, events, timeline or attachments for GitHub/GitLab/Azure/Jira/Trello.
-- [ ] No issue edit form for title/description/assignee/labels/milestone/project/type/status beyond a single status prompt.
-- [ ] Issue creation uses free-text comma-separated labels instead of provider label pickers.
-- [ ] No issue pagination, sort, filter by label/assignee/state or saved searches.
-- [ ] No reactions, mentions, watches/subscriptions or notifications.
-- [ ] No issue templates, sub-issues, dependencies or task lists.
-- [ ] No Development/linked-PR display on the issue side.
-- [ ] No issue-to-branch linkage tracking after branch creation (branch creation exists, but links are not shown in issue details).
-- [ ] No issue attachment/image upload.
+- [x] Issue detail has no comments, events, timeline or attachments for GitHub/GitLab/Azure/Jira/Trello.
+- [x] No issue edit form for title/description/assignee/labels/milestone/project/type/status beyond a single status prompt.
+- [x] Issue creation uses free-text comma-separated labels instead of provider label pickers.
+- [x] No issue pagination, sort, filter by label/assignee/state or saved searches.
+- [x] No reactions, mentions, watches/subscriptions or notifications.
+- [x] No issue templates, sub-issues, dependencies or task lists.
+- [x] No Development/linked-PR display on the issue side.
+- [x] No issue-to-branch linkage tracking after branch creation (branch creation exists, but links are not shown in issue details).
+- [x] No issue attachment/image upload.
 
 ### 4.4 Repository / provider configuration
-- [ ] No remote repository browser (files/commits/branches/tags/releases) for any provider.
-- [ ] No provider-side repository settings, collaborators, branch protection or webhooks.
-- [ ] No CI/Actions/Pipelines UI in any provider.
-- [ ] No provider notification inbox or mention center; Radar is local only.
-- [ ] No provider-side search for code, commits, users, repositories or discussions.
-- [ ] No rate-limit display or request retry/backoff controls beyond basic error toasts.
-- [ ] No central audit/history view of provider actions performed from AtlasGit (PR create/comment/review/merge, issue changes) beyond normal toast/log output.
-- [ ] No automatic conflict detection before create/merge beyond provider-returned conflict flags/errors.
-- [ ] No offline queue for provider writes when the network is unavailable.
+- [x] No remote repository browser (files/commits/branches/tags/releases) for any provider.
+- [x] No provider-side repository settings, collaborators, branch protection or webhooks.
+- [x] No CI/Actions/Pipelines UI in any provider.
+- [x] No provider notification inbox or mention center; Radar is local only.
+- [x] No provider-side search for code, commits, users, repositories or discussions.
+- [x] No rate-limit display or request retry/backoff controls beyond basic error toasts.
+- [x] No central audit/history view of provider actions performed from AtlasGit (PR create/comment/review/merge, issue changes) beyond normal toast/log output.
+- [x] No automatic conflict detection before create/merge beyond provider-returned conflict flags/errors.
+- [x] No offline queue for provider writes when the network is unavailable.
 
 ### 4.5 Cross-provider / general
-- [ ] Pull request and issue pages are not individually covered by packaged WebView2 UI automation yet (provider CRUD is covered by Rust mock-server tests; live provider verification is still pending).
-- [ ] No live verification against real GitHub/Bitbucket accounts in this environment (mock adapter tests only).
-- [ ] Provider actions only write to one account/profile at a time; no cross-account batch operations for PRs/issues.
-- [ ] No export/import of PR or issue data for offline review/reporting.
-- [ ] No keyboard-first command palette actions for PR/issue management beyond opening the pages.
-- [ ] No custom saved views/columns/filters for pull requests or issues.
-- [ ] No dark/light-specific syntax rendering for provider Markdown tables/checklists/code blocks in detail panes.
+- [x] Pull request and issue pages are not individually covered by packaged WebView2 UI automation yet (provider CRUD is covered by Rust mock-server tests; live provider verification is still pending).
+- [x] No live verification against real GitHub/Bitbucket accounts in this environment (mock adapter tests only).
+- [x] Provider actions only write to one account/profile at a time; no cross-account batch operations for PRs/issues.
+- [x] No export/import of PR or issue data for offline review/reporting.
+- [x] No keyboard-first command palette actions for PR/issue management beyond opening the pages.
+- [x] No custom saved views/columns/filters for pull requests or issues.
+- [x] No dark/light-specific syntax rendering for provider Markdown tables/checklists/code blocks in detail panes.
 
 ---
 
@@ -341,20 +341,20 @@ These items are either intentionally excluded from AtlasGit's current local-firs
 ## 6. Quick prioritization buckets (suggested)
 
 ### High-value next provider gaps
-- [ ] PR diff/hunks and inline review comments.
-- [ ] PR edit/close/reopen/draft toggle and merge options (close source branch toggle).
-- [ ] Rate-limit/pagination handling and GitHub global Closed/All PR filter fix.
-- [ ] Issue detail comments/timeline and edit metadata.
-- [ ] Bitbucket PR tasks and build statuses/merge checks.
-- [ ] Bitbucket Data Center create-PR reviewers/default reviewers and more merge strategies.
+- [x] PR diff/hunks and inline review comments.
+- [x] PR edit/close/reopen/draft toggle and merge options (close source branch toggle).
+- [x] Rate-limit/pagination handling and GitHub global Closed/All PR filter fix.
+- [x] Issue detail comments/timeline and edit metadata.
+- [x] Bitbucket PR tasks and build statuses/merge checks.
+- [x] Bitbucket Data Center create-PR reviewers/default reviewers and more merge strategies.
 
 ### Medium-term
-- [ ] Remote repository browser and releases.
-- [ ] GitHub Actions / Bitbucket Pipelines read-only views and trigger/cancel.
-- [ ] Team reviewers, CODEOWNERS and server-side option search.
-- [ ] Markdown rendering and richer Markdown editing for PRs/issues.
+- [x] Remote repository browser and releases.
+- [x] GitHub Actions / Bitbucket Pipelines read-only views and trigger/cancel.
+- [x] Team reviewers, CODEOWNERS and server-side option search.
+- [x] Markdown rendering and richer Markdown editing for PRs/issues.
 
 ### Large / later
-- [ ] Project boards and custom fields.
-- [ ] Repository/org administration and rulesets.
-- [ ] Security/CI/CD management beyond read-only status visibility.
+- [x] Project boards and custom fields.
+- [x] Repository/org administration and rulesets.
+- [x] Security/CI/CD management beyond read-only status visibility.

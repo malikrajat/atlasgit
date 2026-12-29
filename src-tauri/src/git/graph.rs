@@ -1,12 +1,14 @@
 use super::repository::{
-    get_repo_snapshot, parse_refs, parse_remote_list, validate_repo, ValidatedRepo,
+    get_repo_snapshot, parse_refs, parse_remote_list, resolve_commit_sha, validate_repo,
+    ValidatedRepo,
 };
 use super::runner::{GitError, GitRunner, RunOptions};
 use crate::defaults::now_ms;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
-pub const LOG_FIELDS: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI%x1f%s%x1f%b%x1f%G?";
+pub const LOG_FIELDS: &str =
+    "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI%x1f%s%x1f%b%x1f%G?";
 pub const REF_FORMAT: &str = "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(HEAD)%00%(contents:subject)%00%(taggerdate:iso-strict)%00%(creatordate:iso-strict)";
 
 fn is_hex_sha(s: &str) -> bool {
@@ -29,7 +31,11 @@ pub fn parse_commit_log(stdout: &str) -> Vec<Value> {
             continue;
         }
         let parent_raw = f[1].trim();
-        let parents: Vec<&str> = if parent_raw.is_empty() { Vec::new() } else { parent_raw.split_whitespace().collect() };
+        let parents: Vec<&str> = if parent_raw.is_empty() {
+            Vec::new()
+        } else {
+            parent_raw.split_whitespace().collect()
+        };
         let body = f[9].trim_end().to_string();
         let sig = f.get(10).copied().unwrap_or("").trim();
         let mut obj = json!({
@@ -60,7 +66,9 @@ pub struct Decorations {
 }
 
 fn safe_text(runner: &GitRunner, cwd: &str, args: &[&str]) -> String {
-    runner.text(cwd, args, &RunOptions::default()).unwrap_or_default()
+    runner
+        .text(cwd, args, &RunOptions::default())
+        .unwrap_or_default()
 }
 
 pub fn build_decorations(runner: &GitRunner, v: &ValidatedRepo) -> Decorations {
@@ -68,8 +76,21 @@ pub fn build_decorations(runner: &GitRunner, v: &ValidatedRepo) -> Decorations {
     let (refs_out, stash_out, head_out, remotes_out) = std::thread::scope(|scope| {
         let p = v.path.as_str();
         let fmt_arg = fmt.as_str();
-        let h_refs = scope.spawn(move || safe_text(runner, p, &["for-each-ref", fmt_arg, "refs/heads", "refs/remotes", "refs/tags"]));
-        let h_stash = scope.spawn(move || safe_text(runner, p, &["stash", "list", "--format=%gd%x00%H"]));
+        let h_refs = scope.spawn(move || {
+            safe_text(
+                runner,
+                p,
+                &[
+                    "for-each-ref",
+                    fmt_arg,
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ],
+            )
+        });
+        let h_stash =
+            scope.spawn(move || safe_text(runner, p, &["stash", "list", "--format=%gd%x00%H"]));
         let h_head = scope.spawn(move || safe_text(runner, p, &["rev-parse", "--verify", "HEAD"]));
         let h_remotes = scope.spawn(move || safe_text(runner, p, &["remote", "-v"]));
         (
@@ -86,7 +107,10 @@ pub fn build_decorations(runner: &GitRunner, v: &ValidatedRepo) -> Decorations {
         let list = by_sha.entry(sha.to_string()).or_default();
         let dtype = deco["type"].as_str().unwrap_or("");
         let dfull = deco["fullName"].as_str().unwrap_or("");
-        if !list.iter().any(|d| d["type"].as_str() == Some(dtype) && d["fullName"].as_str() == Some(dfull)) {
+        if !list
+            .iter()
+            .any(|d| d["type"].as_str() == Some(dtype) && d["fullName"].as_str() == Some(dfull))
+        {
             list.push(deco);
         }
     }
@@ -97,19 +121,39 @@ pub fn build_decorations(runner: &GitRunner, v: &ValidatedRepo) -> Decorations {
         if b["isRemote"].as_bool().unwrap_or(false) {
             let remote = b["remote"].as_str().unwrap_or("");
             let rb = b["remoteBranch"].as_str().unwrap_or(name);
-            let seed = if remote.is_empty() { name.to_string() } else { format!("{remote}/{rb}") };
-            add_deco(&mut by_sha, sha, json!({ "type": "remote", "name": name, "fullName": r#ref, "colorSeed": seed }));
+            let seed = if remote.is_empty() {
+                name.to_string()
+            } else {
+                format!("{remote}/{rb}")
+            };
+            add_deco(
+                &mut by_sha,
+                sha,
+                json!({ "type": "remote", "name": name, "fullName": r#ref, "colorSeed": seed }),
+            );
         } else if b["isCurrent"].as_bool().unwrap_or(false) {
-            add_deco(&mut by_sha, sha, json!({ "type": "head", "name": name, "fullName": r#ref, "colorSeed": name, "isCurrent": true }));
+            add_deco(
+                &mut by_sha,
+                sha,
+                json!({ "type": "head", "name": name, "fullName": r#ref, "colorSeed": name, "isCurrent": true }),
+            );
         } else {
-            add_deco(&mut by_sha, sha, json!({ "type": "local", "name": name, "fullName": r#ref, "colorSeed": name }));
+            add_deco(
+                &mut by_sha,
+                sha,
+                json!({ "type": "local", "name": name, "fullName": r#ref, "colorSeed": name }),
+            );
         }
     }
     for t in &tags {
         let target = t["targetSha"].as_str().unwrap_or("");
         let name = t["name"].as_str().unwrap_or("");
         let r#ref = t["ref"].as_str().unwrap_or("");
-        add_deco(&mut by_sha, target, json!({ "type": "tag", "name": name, "fullName": r#ref, "colorSeed": format!("tag:{name}") }));
+        add_deco(
+            &mut by_sha,
+            target,
+            json!({ "type": "tag", "name": name, "fullName": r#ref, "colorSeed": format!("tag:{name}") }),
+        );
     }
     let mut stash_shas = HashSet::new();
     for line in stash_out.lines() {
@@ -124,22 +168,41 @@ pub fn build_decorations(runner: &GitRunner, v: &ValidatedRepo) -> Decorations {
             continue;
         }
         stash_shas.insert(sha.to_string());
-        add_deco(&mut by_sha, sha, json!({ "type": "stash", "name": selector, "fullName": "refs/stash", "colorSeed": "stash" }));
+        add_deco(
+            &mut by_sha,
+            sha,
+            json!({ "type": "stash", "name": selector, "fullName": "refs/stash", "colorSeed": "stash" }),
+        );
     }
     let head_sha = {
         let trimmed = head_out.trim();
-        if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
     };
     if let Some(hs) = &head_sha {
-        let any_head = by_sha.values().flatten().any(|d| {
-            d["type"].as_str() == Some("head") && d["fullName"].as_str() == Some("HEAD")
-        });
-        let has_current = branches.iter().any(|b| b["isCurrent"].as_bool().unwrap_or(false));
+        let any_head = by_sha
+            .values()
+            .flatten()
+            .any(|d| d["type"].as_str() == Some("head") && d["fullName"].as_str() == Some("HEAD"));
+        let has_current = branches
+            .iter()
+            .any(|b| b["isCurrent"].as_bool().unwrap_or(false));
         if !any_head && !has_current {
-            add_deco(&mut by_sha, hs, json!({ "type": "head", "name": "HEAD (detached)", "fullName": "HEAD", "colorSeed": "detached", "isCurrent": true }));
+            add_deco(
+                &mut by_sha,
+                hs,
+                json!({ "type": "head", "name": "HEAD (detached)", "fullName": "HEAD", "colorSeed": "detached", "isCurrent": true }),
+            );
         }
     }
-    Decorations { by_sha, stash_shas, head_sha }
+    Decorations {
+        by_sha,
+        stash_shas,
+        head_sha,
+    }
 }
 
 pub fn parse_numstat_z(stdout: &str) -> Vec<Value> {
@@ -159,8 +222,16 @@ pub fn parse_numstat_z(stdout: &str) -> Vec<Value> {
         let add_raw = parts[0];
         let del_raw = parts[1];
         let third = parts[2..].join("\t");
-        let additions = if add_raw == "-" { 0 } else { add_raw.parse::<i64>().unwrap_or(0) };
-        let deletions = if del_raw == "-" { 0 } else { del_raw.parse::<i64>().unwrap_or(0) };
+        let additions = if add_raw == "-" {
+            0
+        } else {
+            add_raw.parse::<i64>().unwrap_or(0)
+        };
+        let deletions = if del_raw == "-" {
+            0
+        } else {
+            del_raw.parse::<i64>().unwrap_or(0)
+        };
         let binary = add_raw == "-" || del_raw == "-";
         if third.is_empty() {
             let old_path = tokens.get(i).copied().unwrap_or("").to_string();
@@ -222,7 +293,12 @@ fn opt_env() -> RunOptions {
     RunOptions::env("GIT_OPTIONAL_LOCKS", "0")
 }
 
-pub fn get_graph(runner: &GitRunner, repo_path: &str, options: &Value, pre_validated: Option<&ValidatedRepo>) -> Result<Value, GitError> {
+pub fn get_graph(
+    runner: &GitRunner,
+    repo_path: &str,
+    options: &Value,
+    pre_validated: Option<&ValidatedRepo>,
+) -> Result<Value, GitError> {
     let v = match pre_validated {
         Some(v) => v.clone(),
         None => validate_repo(runner, repo_path)?,
@@ -239,30 +315,53 @@ pub fn get_graph(runner: &GitRunner, repo_path: &str, options: &Value, pre_valid
         let vp = v.path.as_str();
         let h_log = scope.spawn(move || {
             let mut args: Vec<String> = vec![
-                "log".into(), "-z".into(), "--topo-order".into(),
-                format!("--max-count={}", limit + 1), format!("--skip={skip}"), format!("--format={LOG_FIELDS}"),
+                "log".into(),
+                "-z".into(),
+                "--topo-order".into(),
+                format!("--max-count={}", limit + 1),
+                format!("--skip={skip}"),
+                format!("--format={LOG_FIELDS}"),
             ];
-            if first_parent { args.push("--first-parent".into()); }
-            if head_only { args.push("HEAD".into()); }
-            else if all_refs == Some(false) { args.push("HEAD".into()); }
-            else if include_stash == Some(false) { args.push("--branches".into()); args.push("--remotes".into()); args.push("--tags".into()); args.push("HEAD".into()); }
-            else { args.push("--all".into()); args.push("HEAD".into()); }
+            if first_parent {
+                args.push("--first-parent".into());
+            }
+            if head_only || all_refs == Some(false) {
+                args.push("HEAD".into());
+            } else if include_stash == Some(false) {
+                args.push("--branches".into());
+                args.push("--remotes".into());
+                args.push("--tags".into());
+                args.push("HEAD".into());
+            } else {
+                args.push("--all".into());
+                args.push("HEAD".into());
+            }
             let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
             let mut opts = RunOptions::env("GIT_OPTIONAL_LOCKS", "0");
             opts.timeout_ms = Some(120_000);
-            r.run(vp, &refs, &opts).map(|x| x.stdout).unwrap_or_default()
+            r.run(vp, &refs, &opts)
+                .map(|x| x.stdout)
+                .unwrap_or_default()
         });
         let h_snap = scope.spawn(|| get_repo_snapshot(runner, &v.path, Some(&v)));
         let h_deco = scope.spawn(|| build_decorations(runner, &v));
         let h_numstat = scope.spawn(move || {
             let env = opt_env();
-            let wt = r.run(vp, &["diff", "--numstat"], &env).map(|x| x.stdout).unwrap_or_default();
-            let cached = r.run(vp, &["diff", "--cached", "--numstat"], &env).map(|x| x.stdout).unwrap_or_default();
+            let wt = r
+                .run(vp, &["diff", "--numstat"], &env)
+                .map(|x| x.stdout)
+                .unwrap_or_default();
+            let cached = r
+                .run(vp, &["diff", "--cached", "--numstat"], &env)
+                .map(|x| x.stdout)
+                .unwrap_or_default();
             (wt, cached)
         });
         (
             h_log.join().unwrap_or_default(),
-            h_snap.join().unwrap_or_else(|_| Err(GitError::new("Snapshot thread panicked"))),
+            h_snap
+                .join()
+                .unwrap_or_else(|_| Err(GitError::new("Snapshot thread panicked"))),
             h_deco.join().unwrap(),
             h_numstat.join().unwrap_or_default(),
         )
@@ -275,7 +374,14 @@ pub fn get_graph(runner: &GitRunner, repo_path: &str, options: &Value, pre_valid
         has_more = true;
     }
     let order = |t: &str| -> i64 {
-        match t { "head" => 0, "local" => 1, "remote" => 2, "tag" => 3, "stash" => 4, _ => 5 }
+        match t {
+            "head" => 0,
+            "local" => 1,
+            "remote" => 2,
+            "tag" => 3,
+            "stash" => 4,
+            _ => 5,
+        }
     };
     for c in commits.iter_mut() {
         let sha = c["sha"].as_str().unwrap_or("").to_string();
@@ -283,7 +389,12 @@ pub fn get_graph(runner: &GitRunner, repo_path: &str, options: &Value, pre_valid
         decos.sort_by(|a, b| {
             let ta = order(a["type"].as_str().unwrap_or(""));
             let tb = order(b["type"].as_str().unwrap_or(""));
-            ta.cmp(&tb).then_with(|| a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or("")))
+            ta.cmp(&tb).then_with(|| {
+                a["name"]
+                    .as_str()
+                    .unwrap_or("")
+                    .cmp(b["name"].as_str().unwrap_or(""))
+            })
         });
         c["decorations"] = Value::Array(decos);
         c["isStash"] = json!(deco.stash_shas.contains(&sha));
@@ -326,24 +437,61 @@ pub fn get_graph(runner: &GitRunner, repo_path: &str, options: &Value, pre_valid
     }))
 }
 
-pub fn get_commit_details(runner: &GitRunner, repo_path: &str, sha: &str) -> Result<Value, GitError> {
+pub fn get_commit_details(
+    runner: &GitRunner,
+    repo_path: &str,
+    sha: &str,
+) -> Result<Value, GitError> {
     let v = validate_repo(runner, repo_path)?;
+    let resolved = resolve_commit_sha(runner, &v, sha)?;
+    let sha = resolved.as_str();
     let env = opt_env();
     let show_fmt = format!("--format={LOG_FIELDS}");
     let meta_out = runner.text(&v.path, &["show", "-s", &show_fmt, sha], &env)?;
     let commits = parse_commit_log(&format!("{meta_out}\0"));
-    let c = commits.first().cloned().ok_or_else(|| GitError::new(format!("Commit not found: {sha}")))?;
+    let c = commits
+        .first()
+        .cloned()
+        .ok_or_else(|| GitError::new(format!("Commit not found: {sha}")))?;
     let parents = c["parents"].as_array().cloned().unwrap_or_default();
     let is_root = parents.is_empty();
     let numstat_cmd;
     let status_cmd;
     if is_root {
-        numstat_cmd = vec!["show".to_string(), "--numstat".into(), "--format=".into(), "-M".into(), "-z".into(), sha.to_string()];
-        status_cmd = vec!["show".to_string(), "--name-status".into(), "--format=".into(), "-M".into(), "-z".into(), sha.to_string()];
+        numstat_cmd = vec![
+            "show".to_string(),
+            "--numstat".into(),
+            "--format=".into(),
+            "-M".into(),
+            "-z".into(),
+            sha.to_string(),
+        ];
+        status_cmd = vec![
+            "show".to_string(),
+            "--name-status".into(),
+            "--format=".into(),
+            "-M".into(),
+            "-z".into(),
+            sha.to_string(),
+        ];
     } else {
         let base = format!("{sha}^1");
-        numstat_cmd = vec!["diff".to_string(), "--numstat".into(), "-M".into(), "-z".into(), base.clone(), sha.to_string()];
-        status_cmd = vec!["diff".to_string(), "--name-status".into(), "-M".into(), "-z".into(), base, sha.to_string()];
+        numstat_cmd = vec![
+            "diff".to_string(),
+            "--numstat".into(),
+            "-M".into(),
+            "-z".into(),
+            base.clone(),
+            sha.to_string(),
+        ];
+        status_cmd = vec![
+            "diff".to_string(),
+            "--name-status".into(),
+            "-M".into(),
+            "-z".into(),
+            base,
+            sha.to_string(),
+        ];
     }
     let nargs: Vec<&str> = numstat_cmd.iter().map(|s| s.as_str()).collect();
     let sargs: Vec<&str> = status_cmd.iter().map(|s| s.as_str()).collect();
@@ -399,7 +547,10 @@ pub fn get_commit_details(runner: &GitRunner, repo_path: &str, sha: &str) -> Res
         }
         files.push(f);
     }
-    let notes = runner.text(&v.path, &["notes", "show", sha], &env).map(|s| s.trim().to_string()).unwrap_or_default();
+    let notes = runner
+        .text(&v.path, &["notes", "show", sha], &env)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let additions: i64 = files.iter().filter_map(|f| f["additions"].as_i64()).sum();
     let deletions: i64 = files.iter().filter_map(|f| f["deletions"].as_i64()).sum();
     let mut out = json!({
@@ -431,7 +582,13 @@ pub fn get_commit_details(runner: &GitRunner, repo_path: &str, sha: &str) -> Res
 }
 
 pub fn get_notes(runner: &GitRunner, repo_path: &str, sha: &str) -> Result<String, GitError> {
-    runner.text(repo_path, &["notes", "show", sha], &RunOptions::env("GIT_OPTIONAL_LOCKS", "0"))
+    let v = validate_repo(runner, repo_path)?;
+    let resolved = resolve_commit_sha(runner, &v, sha)?;
+    runner.text(
+        &v.path,
+        &["notes", "show", &resolved],
+        &RunOptions::env("GIT_OPTIONAL_LOCKS", "0"),
+    )
 }
 
 pub fn now_ms_public() -> i64 {

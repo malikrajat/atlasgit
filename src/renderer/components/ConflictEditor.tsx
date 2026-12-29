@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Binary, Check, ChevronLeft, ChevronRight, CircleDot, GitMerge, Info,
-  Lightbulb, Play, RefreshCw, RotateCcw, Save, Sparkles, SquareTerminal, Wand2, X,
+  AlertTriangle,
+  ArrowLeft,
+  Binary,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  GitMerge,
+  Info,
+  Lightbulb,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sparkles,
+  SquareTerminal,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../store';
 import type { ConflictChoice, ConflictFileData, ConflictSegment, RepoSnapshot, TabView } from '../../shared/types';
-import { changedLineFlags, countConflictMarkers, parseConflictMarkers, resolveSegment, serializeSegments } from '../../shared/conflict';
+import { changedLineFlags, countConflictMarkers, resolveSegment, serializeSegments } from '../../shared/conflict';
 import { confirmAiSend, continueOperationAction, ensureAiReady } from '../actions';
 import { t } from '../i18n';
 import { CodeEditor } from './CodeEditor';
@@ -440,7 +456,18 @@ export function ConflictEditor({ repoPath, snap, view }: { repoPath: string; sna
               const resolved = Boolean(seg.resolution);
               const sug = seg.suggestion;
               return (
-                <div key={entry.index} className={`conflict-seg-card ${isActive ? 'active' : ''} ${resolved && !manual ? 'resolved' : ''}`} onClick={() => { if (!manual) setActive(ordinal); }}>
+                <div
+                  key={entry.index}
+                  className={`conflict-seg-card ${isActive ? 'active' : ''} ${resolved && !manual ? 'resolved' : ''}`}
+                  role={manual ? undefined : 'button'}
+                  tabIndex={manual ? -1 : 0}
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => { if (!manual) setActive(ordinal); }}
+                  onKeyDown={(e) => {
+                    if (manual || e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(ordinal); }
+                  }}
+                >
                   <div className="conflict-seg-head">
                     <span className="csg-label"><CircleDot size={11} /> Conflict {ordinal + 1}</span>
                     <button className={`csg-btn ${seg.resolution === 'ours' ? 'on' : ''}`} disabled={manual} onClick={(e) => { e.stopPropagation(); accept('ours', ordinal); }} title="Keep the current version for this block (Alt+1)">Keep current</button>

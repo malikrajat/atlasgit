@@ -1,7 +1,7 @@
 param(
-  [string]$Installer = "D:\project\karaken\release\atlasgit_1.17.0_x64-setup.exe",
-  [string]$Repo = "D:\project\karaken\.tmp\smoke-repo",
-  [string]$DataDir = "D:\project\karaken\.tmp\installed-data"
+  [string]$Installer = "D:\project\atlesgit\release\atlasgit_2.0.0_x64-setup.exe",
+  [string]$Repo = "D:\project\atlesgit\.tmp\smoke-repo",
+  [string]$DataDir = "D:\project\atlesgit\.tmp\installed-data"
 )
 # Silent install → verify files/shortcuts/registry → installed-exe WebView2 smoke (CDP 9224)
 # → silent uninstall → verify cleanup and that isolated user data is preserved.

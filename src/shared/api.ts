@@ -1,5 +1,5 @@
 import type {
-  AgentAction, AgentCallMap, AgentEvent, AiAction, AiCallMap, AppBootstrap, AppPreferences, GitArgs, GitCommand, GitResult,
+  AgentAction, AgentCallMap, AgentEvent, AiAction, AiCallMap, AppBootstrap, AppPreferences, FolderImportResult, FolderScanResult, GitArgs, GitCommand, GitResult,
   KnownRepo, LocaleInfo, LogEntry, MenuActionEvent, Profile, ProviderAction, ProviderCallMap, RepoChangedEvent, SessionLayout, TaskProgressEvent,
   TeamAction, TeamActionArgs, TeamResultMap, ToastEvent, UpdateDownloadResult, UpdateInfo, UpdateInstallResult, UpdateProgressEvent, Workspace,
   GcRunSummary, GcStatus,
@@ -58,6 +58,10 @@ export interface RendererApi {
     listWorkspaces(): Promise<Workspace[]>;
     saveWorkspace(ws: Workspace): Promise<Workspace[]>;
     deleteWorkspace(id: string): Promise<Workspace[]>;
+    /** Recursively finds Git repositories under a master folder without importing them yet. */
+    scanFolder(root: string, opts?: { maxDepth?: number }): Promise<FolderScanResult>;
+    /** Validates and adds the selected repositories; optionally assigns them to a new or existing repo group. */
+    importRepos(input: { paths: string[]; workspaceId?: string | null; newWorkspaceName?: string; newWorkspaceColor?: string }): Promise<FolderImportResult>;
   };
   layout: {
     get(): Promise<SessionLayout>;

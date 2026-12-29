@@ -1,26 +1,63 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, AlertTriangle, ArrowLeft, Bell, BookOpen, Boxes, Check, ChevronDown, CircleDot, Cloud, Code2, Command, Copy, Database,
-  Download, ExternalLink, FileCode2, FileText, FolderGit2, FolderOpen, Gauge, GitBranch, GitCommitHorizontal, GitFork, GitMerge,
-  Globe, HardDrive, Info, KeyRound, Layers, ListTree, Lock, Logs, Palette, Pencil, Play, Plus, RefreshCw, Radar, Search, Server,
-  Settings, Shield, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Upload, UserRound, Users, Wand2,
-  X, Zap,
+  AlertTriangle,
+  ArrowLeft,
+  Bell,
+  BookOpen,
+  Check,
+  Code2,
+  Command,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  FolderGit2,
+  FolderOpen,
+  GitFork,
+  Globe,
+  Heart,
+  Info,
+  KeyRound,
+  Minus,
+  Palette,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Radar,
+  Search,
+  Server,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  SquareTerminal,
+  Trash2,
+  Upload,
+  UserRound,
+  Users,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
 import type { DialogField } from '../store';
 import {
-  AGENT_LABELS, DEFAULT_SHORTCUTS, GITIGNORE_TEMPLATES, LICENSE_TEMPLATES, PROVIDER_META,
+  AGENT_LABELS,
+  DEFAULT_SHORTCUTS,
+  PROVIDER_META,
 } from '../../shared/defaults';
 import type {
-  AgentDetection, AiPolicy, AiProviderConfig, AiProviderKind, AiProviderPreset, AppPreferences, GcStatus, GitflowConfig, HookInfo, LogEntry, Profile, ProviderConfig,
-  ProviderKind, TeamStatus,
+  AiPolicy, AiProviderConfig, AiProviderKind, AiProviderPreset, AppPreferences, GcStatus, GitflowConfig, HookInfo, Profile, ProviderConfig,
+  ProviderKind,
 } from '../../shared/types';
 import { DEFAULT_GITFLOW } from '../../shared/defaults';
 import { formatDate, relativeTime } from '../utils/format';
-import { COMMANDS, shortcutFor, shortcutLabel, runCommand } from '../commands';
+import { COMMANDS, shortcutLabel } from '../commands';
 import { Field, Spinner } from '../components/ui';
 import { BrandMark, } from '../components/Shell';
 import { showInfoModal } from '../actions';
+import { openSponsorLink } from '../utils/sponsor';
+import { ProviderActivityPanel } from './ProviderActivityPanel';
 import { englishTemplate, t } from '../i18n';
 
 function errMsg(err: unknown): string {
@@ -202,6 +239,52 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return <div className="pref-group"><h3>{title}</h3>{children}</div>;
 }
 
+const UI_FONT_PRESETS: { label: string; value: string }[] = [
+  { label: 'Segoe UI', value: '"Segoe UI Variable Text", "Inter", "Segoe UI", system-ui, -apple-system, "Ubuntu", Cantarell, sans-serif' },
+  { label: 'System UI', value: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif' },
+  { label: 'Calibri', value: 'Calibri, "Segoe UI", system-ui, sans-serif' },
+  { label: 'Verdana', value: 'Verdana, "Segoe UI", system-ui, sans-serif' },
+  { label: 'Georgia', value: 'Georgia, "Times New Roman", serif' },
+];
+
+function FontSizePref({ value, onCommit }: { value: number; onCommit: (v: number) => void | Promise<void> }) {
+  const clamp = (n: number): number => Math.max(12, Math.min(20, n));
+  return (
+    <div className="font-size-pref">
+      <div className="fs-control">
+        <button type="button" className="fs-step" disabled={value <= 12} onClick={() => void onCommit(clamp(value - 1))} aria-label="Decrease reading size"><Minus size={15} /></button>
+        <span className="fs-value">{value}<small>px</small></span>
+        <button type="button" className="fs-step" disabled={value >= 20} onClick={() => void onCommit(clamp(value + 1))} aria-label="Increase reading size"><Plus size={15} /></button>
+      </div>
+      <div className="fs-presets" role="group" aria-label="Reading size presets">
+        {([
+          [13, 'Compact'],
+          [14, 'Comfortable'],
+          [15, 'Large'],
+          [16, 'Extra large'],
+        ] as [number, string][]).map(([size, label]) => (
+          <button key={size} type="button" className={`fs-preset ${value === size ? 'active' : ''}`} onClick={() => void onCommit(size)}>
+            <b>{size}</b><span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ThemePreview({ bg, panel, accent }: { bg: string; panel: string; accent: string }) {
+  return (
+    <span className="theme-preview" style={{ background: bg }} aria-hidden="true">
+      <span className="tp-side" style={{ background: panel }} />
+      <span className="tp-main">
+        <span className="tp-bar" style={{ background: accent }} />
+        <span className="tp-line" style={{ background: panel }} />
+        <span className="tp-line short" style={{ background: panel }} />
+      </span>
+    </span>
+  );
+}
+
 export function Preferences() {
   const s = useApp();
   const [query, setQuery] = useState('');
@@ -309,7 +392,7 @@ export function Preferences() {
 }
 
 function bootInfoVersion(): string {
-  return useApp.getState().bootInfo?.appVersion ?? '1.17.0';
+  return useApp.getState().bootInfo?.appVersion ?? '2.0.0';
 }
 
 // ======================= General =======================
@@ -383,7 +466,11 @@ function GeneralSection() {
         </PrefRow>
       </Group>
       <Group title="Startup & session">
-        <PrefRow label="Reopen tabs on launch" hint="Restore this profile's tabs, panel sizes, layout and zoom when AtlasGit starts again."><CheckPref checked={prefs.rememberTabs} onChange={(v) => void save({ rememberTabs: v })} /></PrefRow>
+        <PrefRow label="Reopen tabs on launch" hint="Restore this profile's tabs, panel sizes, layout and zoom when AtlasGit starts again. Start and the pinned pages below always open first."><CheckPref checked={prefs.rememberTabs} onChange={(v) => void save({ rememberTabs: v })} /></PrefRow>
+        <PrefRow label="Start page is the default launch tab" hint="The Start page is always pinned as the first tab and cannot be closed. When enabled, it is also the active tab shown each time AtlasGit starts."><CheckPref checked={prefs.startPageDefault !== false} onChange={(v) => void save({ startPageDefault: v })} /></PrefRow>
+        <PrefRow label="Keep Repositories & Groups page pinned" hint="Always keep the managed repositories page open as a pinned tab, so you can filter, open and manage projects without keeping repository tabs open."><CheckPref checked={prefs.pinRepositoriesPage !== false} onChange={(v) => void save({ pinRepositoriesPage: v })} /></PrefRow>
+        <PrefRow label="Keep Repo Groups page pinned" hint="Always keep the Repo Groups page open as a pinned tab for quick access to your groups."><CheckPref checked={prefs.pinRepoGroupsPage !== false} onChange={(v) => void save({ pinRepoGroupsPage: v })} /></PrefRow>
+        <PrefRow label="Open repositories in one reusable tab" hint="Opening a repository replaces the current repository tab instead of adding another tab. Keeps the tab bar readable when you maintain dozens of projects. You can also change these options directly on the Start page."><CheckPref checked={Boolean(prefs.reuseRepoTab)} onChange={(v) => void save({ reuseRepoTab: v })} /></PrefRow>
       </Group>
       <Group title="Updates">
         <PrefRow label={t('Check for updates automatically')} hint="Looks for newer GitHub Releases at launch and periodically after that. When one is found, a prompt shows the notes and offers a one-click update and relaunch."><CheckPref checked={prefs.autoCheckUpdates !== false} onChange={(v) => void save({ autoCheckUpdates: v })} /></PrefRow>
@@ -869,7 +956,8 @@ function IntegrationsSection() {
           })}
         </Group>
       ))}
-      <div className="notice"><Info size={14} /><span><b>Authentication & accounts.</b> Browser single sign-on uses OAuth 2.0 public clients: GitHub Device Flow and GitLab authorization code + PKCE (loopback callback). AtlasGit ships only public OAuth App Client IDs (safe, non-secret identifiers) and embeds no client secrets; tokens are obtained in the browser and encrypted with Windows DPAPI. Tokens renew automatically when refresh tokens are issued, and each account is routed independently per repository (bound account first, then repository owner match, then default account). Self-hosted servers need their own public OAuth App Client ID; Bitbucket Cloud, Jira Cloud and other providers without a public desktop flow use tokens or app passwords.</span></div>
+      <ProviderActivityPanel />
+      <div className="notice u-mt-12"><Info size={14} /><span><b>Authentication & accounts.</b> Browser single sign-on uses OAuth 2.0 public clients: GitHub Device Flow and GitLab authorization code + PKCE (loopback callback). AtlasGit ships only public OAuth App Client IDs (safe, non-secret identifiers) and embeds no client secrets; tokens are obtained in the browser and encrypted with Windows DPAPI. Tokens renew automatically when refresh tokens are issued, and each account is routed independently per repository (bound account first, then repository owner match, then default account). Self-hosted servers need their own public OAuth App Client ID; Bitbucket Cloud, Jira Cloud and other providers without a public desktop flow use tokens or app passwords.</span></div>
     </>
   );
 }
@@ -1318,7 +1406,17 @@ function AiProviderDialog({ existing, initialPresetId, presets, refreshPresets, 
               <div className="ai-preset-list">
                 {filtered.length === 0 && <div className="left-empty">No providers match “{query}”. Use Custom preset to add any OpenAI- or Anthropic-compatible endpoint.</div>}
                 {filtered.map((p) => (
-                  <div key={p.id} className={`ai-preset-card ${presetId === p.id ? 'selected' : ''}`} onClick={() => choosePreset(p)}>
+                  <div
+                    key={p.id}
+                    className={`ai-preset-card ${presetId === p.id ? 'selected' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => choosePreset(p)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choosePreset(p); }
+                    }}
+                  >
                     <div className="row u-gap-6">
                       <b className="u-fs-12-5">{p.name}</b>
                       {p.badge && <span className={`badge ${p.badge === 'future' ? 'purple' : p.badge === 'local' ? 'green' : p.badge === 'fast' ? 'amber' : 'blue'}`}>{p.badge}</span>}
@@ -1552,16 +1650,55 @@ function UiSection() {
       <h2>Display &amp; Graph</h2>
       <p className="pref-sub">Themes, fonts, date/time formats, lane map layout and toolbar density. Changes apply immediately and persist in SQLite.</p>
       <Group title="Theme & Fonts">
-        <PrefRow label="Theme" setting="Theme" hint="Dark (default), Light, or Custom with your own accent and background colors.">
-          <div className="row">
-            <SelectPref value={prefs.theme} onChange={(v) => void save({ theme: v as AppPreferences['theme'] })} options={[{ label: 'Dark', value: 'dark' }, { label: 'Light', value: 'light' }, { label: 'Custom colors', value: 'custom' }]} width={220} />
-            {prefs.theme === 'custom' && <><label className="row u-gap-5 u-fs-12">Accent <input type="color" value={prefs.customAccent} onChange={(e) => void save({ customAccent: e.target.value })} /></label><label className="row u-gap-5 u-fs-12">Background <input type="color" value={prefs.customBackground} onChange={(e) => void save({ customBackground: e.target.value })} /></label></>}
+        <PrefRow label="Theme" setting="Theme" hint="Pick a ready-made look or tune your own accent and background. Changes apply immediately and are remembered for this profile.">
+          <div className="theme-choice-grid">
+            {([
+              { value: 'dark', label: 'Midnight', desc: 'Calm, readable slate blue', bg: '#0f1626', panel: '#1a253b', accent: '#7da2ff' },
+              { value: 'light', label: 'Daylight', desc: 'Bright, crisp and airy', bg: '#f5f7fb', panel: '#ffffff', accent: '#2563eb' },
+              { value: 'custom', label: 'Custom', desc: 'Choose your own colors', bg: prefs.theme === 'custom' ? (prefs.customBackground || '#111827') : '#111827', panel: '#1f2937', accent: prefs.theme === 'custom' ? (prefs.customAccent || '#7da2ff') : '#7da2ff' },
+            ] as { value: AppPreferences['theme']; label: string; desc: string; bg: string; panel: string; accent: string }[]).map((opt) => {
+              const active = prefs.theme === opt.value;
+              return (
+                <button key={opt.value} type="button" className={`theme-choice ${active ? 'active' : ''}`} aria-pressed={active} onClick={() => void save({ theme: opt.value })}>
+                  <ThemePreview bg={opt.bg} panel={opt.panel} accent={opt.accent} />
+                  <span className="tc-body">
+                    <span className="tc-name">{opt.label}{active && <Check size={14} />}</span>
+                    <span className="tc-desc">{opt.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
+          {prefs.theme === 'custom' && (
+            <div className="custom-color-row">
+              <label>
+                <span>Accent color</span>
+                <span className="cc-control"><input type="color" value={prefs.customAccent} onChange={(e) => void save({ customAccent: e.target.value })} /><code>{prefs.customAccent}</code></span>
+              </label>
+              <label>
+                <span>Background color</span>
+                <span className="cc-control"><input type="color" value={prefs.customBackground} onChange={(e) => void save({ customBackground: e.target.value })} /><code>{prefs.customBackground}</code></span>
+              </label>
+            </div>
+          )}
         </PrefRow>
-        <PrefRow label="Fonts" setting="Fonts">
-          <div className="field-grid">
-            <Field label="UI font family"><TextPref value={prefs.fontFamily} onCommit={(v) => void save({ fontFamily: v })} /></Field>
-            <Field label="Base font size (px)"><NumPref value={prefs.fontSize} min={10} max={20} onCommit={(v) => void save({ fontSize: v })} /></Field>
+        <PrefRow label="Typography" setting="Fonts" hint="Choose a comfortable reading size. 14–15 px works well on most screens; larger sizes scale labels and controls across the whole app.">
+          <div className="font-pref-grid">
+            <Field label="UI font family">
+              <TextPref value={prefs.fontFamily} onCommit={(v) => void save({ fontFamily: v })} />
+              <div className="font-preset-row">
+                {UI_FONT_PRESETS.map((preset) => (
+                  <button key={preset.label} type="button" className={`font-preset-chip ${prefs.fontFamily === preset.value ? 'active' : ''}`} onClick={() => void save({ fontFamily: preset.value })}>{preset.label}</button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Reading size">
+              <FontSizePref value={prefs.fontSize} onCommit={(v) => void save({ fontSize: v })} />
+            </Field>
+            <div className="font-preview span2" style={{ fontFamily: prefs.fontFamily, fontSize: `${prefs.fontSize}px` }}>
+              <span>Live preview · {prefs.fontSize}px</span>
+              <p>Clear goals, calm colors and room to breathe make every commit easier.</p>
+            </div>
             <Field label="Monospace font family" className="span2"><TextPref value={prefs.monoFont} onCommit={(v) => void save({ monoFont: v })} /></Field>
           </div>
         </PrefRow>
@@ -1669,7 +1806,6 @@ function SigningSection() {
 
 // ======================= GitFlow, Hooks & LFS =======================
 function GitExtrasSection() {
-  const { prefs, save } = usePrefCtx();
   const s = useApp();
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
   const repoPath = tab?.kind === 'repo' ? tab.repoPath ?? '' : '';
@@ -1926,7 +2062,7 @@ function AboutSection() {
   return (
     <>
       <h2>About AtlasGit</h2>
-      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '1.17.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
+      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '2.0.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
       <div className="card u-max-w-760">
         <div className="row u-ai-flex-start u-gap-14">
           <BrandMark size={44} />
@@ -1936,17 +2072,19 @@ function AboutSection() {
           </div>
         </div>
         <div className="kv-grid u-grid-cols-150-1fr u-mt-14">
-          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '1.17.0'}</div>
+          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '2.0.0'}</div>
           <div className="kv-label">License</div><div>MIT (open source)</div>
           <div className="kv-label">Git executable</div><div className="mono u-fs-11-5">{boot?.gitPath ?? 'git'} — {boot?.gitVersion || 'not detected'}</div>
           <div className="kv-label">Platform</div><div>{boot?.platform} · Tauri 2 · {navigator.userAgent.includes('Edg/') ? 'WebView2' : 'WebView'}</div>
           <div className="kv-label">Data folder</div><div className="mono u-fs-11 u-select-text u-wb-break-all">{boot?.dataDir}</div>
         </div>
-        <div className="row u-mt-14">
+        <div className="row wrap u-mt-14 u-gap-6">
           <button className="btn primary sm" onClick={() => { s.setPreferencesOpen(false); s.newTab('release-notes', { title: 'About AtlasGit' }); }}><Info size={13} /> Open About &amp; Release Notes tab</button>
+          <button className="btn sponsor-btn sm" onClick={() => openSponsorLink((message) => s.toast('error', 'Could not open GitHub Sponsors', message))}><Heart size={13} /> Sponsor AtlasGit</button>
           <button className="btn sm" onClick={() => { void window.atlas.app.openPath(boot?.dataDir ?? ''); }}><FolderOpen size={13} /> Open data folder</button>
           <button className="btn sm" onClick={() => { s.setPreferencesOpen(false); s.newTab('radar'); }}><Radar size={13} /> Radar</button>
         </div>
+        <div className="field-hint u-mt-8">AtlasGit is free and maintained by one independent developer. If it helps your work, sponsoring its maintenance keeps Windows and Linux builds coming and funds a future Mac build machine. Thank you.</div>
       </div>
       <Group title={t('Developer profile & contact links')}>
         <PrefRow label={t('Developer name')} hint="Displayed on the About page as the project creator."><TextPref value={prefs.developerName || 'Rajat Malik'} onCommit={(v) => void save({ developerName: v.trim() }, t('Developer & Contact links saved'))} width={260} /></PrefRow>

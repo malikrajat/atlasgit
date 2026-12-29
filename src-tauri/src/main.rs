@@ -14,7 +14,11 @@ fn main() {
     // Git invokes the GIT_ASKPASS program directly as `<exe> <prompt>` (no flag), passing the
     // per-command auth map through ATLAS_GIT_AUTH. Handle that before starting the GUI so HTTPS
     // push/pull/clone with a stored integration token actually receives the username/password.
-    if args.len() >= 2 && std::env::var("ATLAS_GIT_AUTH").map(|v| !v.trim().is_empty()).unwrap_or(false) {
+    if args.len() >= 2
+        && std::env::var("ATLAS_GIT_AUTH")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+    {
         std::process::exit(atlasgit_lib::git_auth::askpass_entry(&args[1..]));
     }
     atlasgit_lib::run();

@@ -1,9 +1,26 @@
 # AtlasGit Strict Security Audit
 
 Date: 2026-12-20
-Scope: `D:\project\karaken` — Tauri 2 / Rust desktop backend (`src-tauri`), React renderer (`src`), optional self-hosted Team Server (`server`), build/release workflows (`.github/workflows`), packaging config and npm dependencies.
+Scope: `D:\project\atlesgit` — Tauri 2 / Rust desktop backend (`src-tauri`), React renderer (`src`), optional self-hosted Team Server (`server`), build/release workflows (`.github/workflows`), packaging config and npm dependencies.
 
 Method: manual source review of every security-relevant path (IPC dispatch, Git process spawning, credential vault, URL opening, updater, provider/AI/team HTTP clients, repository path handling, Tauri capabilities/CSP, renderer sinks, Team Server auth/RBAC/SSO, CI workflows), automated tests, and `npm audit`. Findings were fixed where practical and re-tested. Residual risks are listed explicitly.
+
+## 0. 2026-12-27 follow-up hardening (Phase 1 & 2)
+
+The original 2026-12-20 audit above is retained as historical context. A new audit of the v2.0.0 working tree found and fixed additional issues:
+
+- **GitHub Wiki:** titles/paths are strictly validated and canonical-containment/symlink checked; PATs are no longer embedded in Git arguments or URLs (askpass env only); temp checkouts are random private directories with cleanup and Git timeouts.
+- **Provider offline queue:** secret-bearing actions/arguments are excluded; queued args/audit/error text is redacted; legacy secrets are migrated out; automatic queueing occurs only when the browser is definitely offline, with item/attempt caps and backoff.
+- **OAuth & URL validation:** one shared Rust `url`-based validator enforces HTTPS except exact loopback at save, device-flow, loopback-flow and refresh points; fixes Unicode panic, `127.*` domain bypass and updater userinfo bypass; loopback callback validates state before consuming the flow and percent-decoding is byte-safe.
+- **Trello:** credentials moved from query string to `Authorization: OAuth ...` header; HTTP errors are centrally redacted before logs, DB persistence or frontend audit storage.
+- **Git commands:** revision/ref inputs are resolved through `rev-parse --end-of-options` with hex validation and leading-dash rejection; read paths and pull/push/tag operations reject option injection (verified `--output=` attempts are blocked).
+- **HTTP retries:** only idempotent read methods are retried; provider mutations are not automatically replayed.
+- **Dependencies:** `rusqlite` upgraded to 0.44 (`libsqlite3-sys 0.41.0`, fixes RUSTSEC-2026-0459/CVE-2026-119375); MSRV is Rust 1.89. RUSTSEC-2026-0620 for `curve25519-dalek 4.1.3` is documented in `.cargo/audit.toml` as stable-build-only unaffected (AVX-512 backend requires nightly plus target features; tracked until `crypto_box` has a stable fixed release).
+- **Desktop runtime:** Tauri main-window creation now installs an `on_navigation` allowlist (embedded app origin + localhost Vite only in debug builds); Markdown links/images from PR/issue content use explicit scheme allowlists and render unsafe URLs inert.
+- **Resource/data hardening:** `GitRunner` enforces output byte caps (32 MiB default, configurable `max_buffer`) and kills the process tree on timeout/output overflow; SQLite migrations are transactional/versioned, pre-upgrade backups fail closed and are `0600`; Unix data/log/worktree directories are `0700` and logs/DB/WAL/backups are `0600`.
+- **CI/release:** CI now runs on Windows and Ubuntu 22.04 with typecheck, build, provenance, Rust tests, clippy, Vitest unit/integration and Team Server tests, npm audit and cargo audit; workflow actions are pinned to commit SHAs and release artifact upload fails if installers are missing.
+
+Remaining limitations: live provider/GitHub wiki/OAuth flows are still mock/local-verified only; Windows installers remain unsigned; updater installer execution retains a narrow same-user TOCTOU window between the pre-launch re-hash and the delayed restart script starting the installer (no Authenticode/updater signature available yet); runtime SBOMs are generated as CycloneDX JSON in release builds (`scripts/generate-sbom.mjs`); the Rust compiler/clippy warning backlog is resolved (`cargo clippy --all-targets -- -D warnings` passes on Windows), the Rust workspace is formatted with `cargo fmt` and CI gates `cargo fmt --check`; `cargo audit` still reports 6 unmaintained-crate warnings (direct `chrono`, plus transitive `pin-utils`/`serial`/`zbus`/`zvariant` crates); legacy Electron reference code under `src/main` remains isolated and not shipped pending an explicit removal/archive decision.
 
 ## 1. Findings summary
 

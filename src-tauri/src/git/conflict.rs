@@ -9,13 +9,19 @@ fn read_env() -> RunOptions {
 }
 
 fn marker_open(line: &str) -> bool {
-    line.len() >= 7 && line.starts_with("<<<<<<<") && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
+    line.len() >= 7
+        && line.starts_with("<<<<<<<")
+        && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
 }
 fn marker_base(line: &str) -> bool {
-    line.len() >= 7 && line.starts_with("|||||||") && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
+    line.len() >= 7
+        && line.starts_with("|||||||")
+        && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
 }
 fn marker_close(line: &str) -> bool {
-    line.len() >= 7 && line.starts_with(">>>>>>>") && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
+    line.len() >= 7
+        && line.starts_with(">>>>>>>")
+        && (line.len() == 7 || line.as_bytes()[7].is_ascii_whitespace())
 }
 
 pub fn count_conflict_markers(text: &str) -> usize {
@@ -91,14 +97,19 @@ pub fn parse_conflict_markers(text: &str) -> (Vec<Value>, i64, bool) {
         i += 1;
     }
     flush(&mut common, &mut segments);
-    let has_markers = conflict_count > 0 || text.contains("\n<<<<<<<") || text.starts_with("<<<<<<<");
+    let has_markers =
+        conflict_count > 0 || text.contains("\n<<<<<<<") || text.starts_with("<<<<<<<");
     (segments, conflict_count, has_markers)
 }
 
 fn str_vec(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(|x| x.as_array())
-        .map(|a| a.iter().filter_map(|s| s.as_str().map(|x| x.to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(|x| x.to_string()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -134,7 +145,11 @@ pub fn resolve_segment(seg: &Value, choice: &str) -> Value {
     let resolved = lines_for_choice(seg, choice);
     let mut out = seg.clone();
     out["resolved"] = json!(resolved);
-    out["resolution"] = json!(if choice == "both-reverse" { "both" } else { choice });
+    out["resolution"] = json!(if choice == "both-reverse" {
+        "both"
+    } else {
+        choice
+    });
     out
 }
 
@@ -144,7 +159,13 @@ pub fn serialize_segments(segments: &[Value], eol: &str) -> String {
         if seg["type"].as_str() == Some("common") {
             out.extend(str_vec(seg, "lines"));
         } else if seg["resolution"].as_str() == Some("custom") {
-            out.extend(if seg.get("resolved").map(|v| v.is_array()).unwrap_or(false) { str_vec(seg, "resolved") } else { lines_for_choice(seg, "custom") });
+            out.extend(
+                if seg.get("resolved").map(|v| v.is_array()).unwrap_or(false) {
+                    str_vec(seg, "resolved")
+                } else {
+                    lines_for_choice(seg, "custom")
+                },
+            );
         } else if let Some(res) = seg["resolution"].as_str() {
             if seg.get("resolved").map(|v| v.is_array()).unwrap_or(false) {
                 out.extend(str_vec(seg, "resolved"));
@@ -168,8 +189,16 @@ pub fn serialize_segments(segments: &[Value], eol: &str) -> String {
     }
 }
 
-pub fn apply_choice_to_working_text(working_text: &str, choice: &str, conflict_ordinal: usize) -> String {
-    let eol = if working_text.contains("\r\n") { "\r\n" } else { "\n" };
+pub fn apply_choice_to_working_text(
+    working_text: &str,
+    choice: &str,
+    conflict_ordinal: usize,
+) -> String {
+    let eol = if working_text.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let (segments, _, _) = parse_conflict_markers(working_text);
     let mut seen = 0usize;
     let mapped: Vec<Value> = segments
@@ -191,24 +220,35 @@ pub fn apply_choice_to_working_text(working_text: &str, choice: &str, conflict_o
 
 fn show_stage(runner: &GitRunner, repo: &str, stage: u8, rel_path: &str) -> String {
     let spec = format!(":{stage}:{}", rel_path.replace('\\', "/"));
-    runner.run(repo, &["show", &spec], &read_env()).map(|r| r.stdout).unwrap_or_default()
+    runner
+        .run(repo, &["show", &spec], &read_env())
+        .map(|r| r.stdout)
+        .unwrap_or_default()
 }
 
 fn commit_subject(runner: &GitRunner, repo: &str, sha: &str) -> String {
     if sha.is_empty() {
         return String::new();
     }
-    runner.text(repo, &["show", "-s", "--format=%s", sha], &read_env()).map(|s| s.trim().to_string()).unwrap_or_default()
+    runner
+        .text(repo, &["show", "-s", "--format=%s", sha], &read_env())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 fn read_git_file(git_dir: &str, name: &str) -> Option<String> {
     let p = Path::new(git_dir).join(name);
-    fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    fs::read_to_string(p)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn stage_exists(runner: &GitRunner, repo: &str, stage: u8, rel_path: &str) -> bool {
     let spec = format!(":{stage}:{}", rel_path.replace('\\', "/"));
-    runner.run(repo, &["cat-file", "-e", &spec], &read_env()).is_ok()
+    runner
+        .run(repo, &["cat-file", "-e", &spec], &read_env())
+        .is_ok()
 }
 
 fn branch_from_merge_msg(msg: &str) -> Option<String> {
@@ -216,7 +256,11 @@ fn branch_from_merge_msg(msg: &str) -> Option<String> {
     let rest = &msg[start + 1..];
     let end = rest.find('\'')?;
     let name = rest[..end].trim();
-    if name.is_empty() { None } else { Some(name.to_string()) }
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
 }
 
 fn describe_change(base: &[String], side: &[String]) -> String {
@@ -230,10 +274,14 @@ fn describe_change(base: &[String], side: &[String]) -> String {
 }
 
 fn line_subsequence(hay: &[String], needle: &[String]) -> bool {
-    if needle.is_empty() || needle.len() > hay.len() { return false; }
+    if needle.is_empty() || needle.len() > hay.len() {
+        return false;
+    }
     let mut j = 0usize;
     for line in hay {
-        if j < needle.len() && line == &needle[j] { j += 1; }
+        if j < needle.len() && line == &needle[j] {
+            j += 1;
+        }
     }
     j == needle.len()
 }
@@ -248,9 +296,11 @@ fn trimmed_lines(lines: &[String]) -> Vec<String> {
 pub fn suggest_conflict(ours: &[String], base: &[String], theirs: &[String]) -> Value {
     if ours == theirs {
         let reason = if ours.is_empty() {
-            "Both sides removed this block, so keeping either side gives the same result.".to_string()
+            "Both sides removed this block, so keeping either side gives the same result."
+                .to_string()
         } else {
-            "Both sides have exactly the same lines here, so either choice gives the same result.".to_string()
+            "Both sides have exactly the same lines here, so either choice gives the same result."
+                .to_string()
         };
         return json!({ "choice": "ours", "label": "Keep either side", "reason": reason, "confidence": "high" });
     }
@@ -279,8 +329,16 @@ pub fn suggest_conflict(ours: &[String], base: &[String], theirs: &[String]) -> 
         });
     }
     if ours.is_empty() || theirs.is_empty() {
-        let side = if theirs.is_empty() { "Incoming" } else { "Current" };
-        let other = if theirs.is_empty() { "current" } else { "incoming" };
+        let side = if theirs.is_empty() {
+            "Incoming"
+        } else {
+            "Current"
+        };
+        let other = if theirs.is_empty() {
+            "current"
+        } else {
+            "incoming"
+        };
         return json!({
             "choice": "",
             "label": "Needs your review",
@@ -320,7 +378,11 @@ pub fn suggest_conflict(ours: &[String], base: &[String], theirs: &[String]) -> 
     })
 }
 
-pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) -> Result<Value, String> {
+pub fn get_conflict_file(
+    runner: &GitRunner,
+    repo_path: &str,
+    rel_path: &str,
+) -> Result<Value, String> {
     let v = validate_repo(runner, repo_path).map_err(|e| e.message)?;
     let abs = resolve_repo_path(&v.path, rel_path)?;
     let snap = get_repo_snapshot(runner, &v.path, Some(&v)).map_err(|e| e.message)?;
@@ -329,14 +391,20 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
     let theirs_text = show_stage(runner, &v.path, 3, rel_path);
     let working_path = Path::new(&abs);
     let working_exists = working_path.exists();
-    let working_text = if working_exists { fs::read_to_string(&abs).unwrap_or_default() } else { String::new() };
+    let working_text = if working_exists {
+        fs::read_to_string(&abs).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let exists_base = stage_exists(runner, &v.path, 1, rel_path);
     let exists_ours = stage_exists(runner, &v.path, 2, rel_path);
     let exists_theirs = stage_exists(runner, &v.path, 3, rel_path);
     let operation_kind = snap["operation"]["kind"].as_str().unwrap_or("").to_string();
     let ours_sha = snap["head"]["sha"].as_str().unwrap_or("").to_string();
-    let merge_head = read_git_file(&v.git_dir, "MERGE_HEAD").and_then(|s| s.split_whitespace().next().map(|x| x.to_string()));
-    let theirs_sha = merge_head.clone()
+    let merge_head = read_git_file(&v.git_dir, "MERGE_HEAD")
+        .and_then(|s| s.split_whitespace().next().map(|x| x.to_string()));
+    let theirs_sha = merge_head
+        .clone()
         .or_else(|| read_git_file(&v.git_dir, "CHERRY_PICK_HEAD"))
         .or_else(|| read_git_file(&v.git_dir, "REVERT_HEAD"))
         .or_else(|| read_git_file(&v.git_dir, "REBASE_HEAD"))
@@ -346,24 +414,36 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
     let ours_branch = if snap["head"]["type"].as_str() == Some("branch") {
         snap["head"]["branch"].as_str().map(|s| s.to_string())
     } else {
-        snap["operation"]["rebaseHeadName"].as_str().map(|s| s.to_string())
+        snap["operation"]["rebaseHeadName"]
+            .as_str()
+            .map(|s| s.to_string())
     };
     let merge_msg = read_git_file(&v.git_dir, "MERGE_MSG").unwrap_or_default();
-    let incoming_branch = merge_head.as_ref().and_then(|_| {
-        let arr = snap["branches"].as_array()?;
-        let local = arr.iter().find(|b| {
-            b["sha"].as_str() == Some(theirs_sha.as_str())
-                && b["isRemote"].as_bool() != Some(true)
-                && b["name"].as_str() != ours_branch.as_deref()
+    let incoming_branch = merge_head
+        .as_ref()
+        .and_then(|_| {
+            let arr = snap["branches"].as_array()?;
+            let local = arr.iter().find(|b| {
+                b["sha"].as_str() == Some(theirs_sha.as_str())
+                    && b["isRemote"].as_bool() != Some(true)
+                    && b["name"].as_str() != ours_branch.as_deref()
+            });
+            let remote = arr.iter().find(|b| {
+                b["sha"].as_str() == Some(theirs_sha.as_str())
+                    && b["isRemote"].as_bool() == Some(true)
+            });
+            local
+                .or(remote)
+                .and_then(|b| b["name"].as_str().map(|s| s.to_string()))
+        })
+        .or_else(|| {
+            branch_from_merge_msg(&merge_msg).filter(|n| !n.chars().all(|c| c.is_ascii_hexdigit()))
+        })
+        .or_else(|| {
+            merge_head
+                .as_ref()
+                .map(|_| theirs_sha.chars().take(7).collect::<String>())
         });
-        let remote = arr.iter().find(|b| {
-            b["sha"].as_str() == Some(theirs_sha.as_str())
-                && b["isRemote"].as_bool() == Some(true)
-        });
-        local.or(remote).and_then(|b| b["name"].as_str().map(|s| s.to_string()))
-    }).or_else(|| {
-        branch_from_merge_msg(&merge_msg).filter(|n| !n.chars().all(|c| c.is_ascii_hexdigit()))
-    }).or_else(|| merge_head.as_ref().map(|_| theirs_sha.chars().take(7).collect::<String>()));
     let short = |sha: &str| sha.chars().take(7).collect::<String>();
     let describe_commit = |sha: &str, subject: &str| -> String {
         if sha.is_empty() {
@@ -375,7 +455,10 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
         }
     };
     let ours_side_label = match operation_kind.as_str() {
-        "rebase" => match snap["operation"]["rebaseOnto"].as_str().filter(|s| !s.is_empty()) {
+        "rebase" => match snap["operation"]["rebaseOnto"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+        {
             Some(onto) => format!("Current (target being rebased onto, {})", short(onto)),
             None => "Current (target being rebased onto)".to_string(),
         },
@@ -385,8 +468,16 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
         },
     };
     let theirs_side_label = match operation_kind.as_str() {
-        "rebase" => format!("Incoming (your commit on {})", ours_branch.as_deref().unwrap_or("the branch being rebased")),
-        "merge" => format!("Incoming ({})", incoming_branch.clone().unwrap_or_else(|| "merged branch".into())),
+        "rebase" => format!(
+            "Incoming (your commit on {})",
+            ours_branch.as_deref().unwrap_or("the branch being rebased")
+        ),
+        "merge" => format!(
+            "Incoming ({})",
+            incoming_branch
+                .clone()
+                .unwrap_or_else(|| "merged branch".into())
+        ),
         "cherry-pick" => "Incoming (cherry-picked commit)".to_string(),
         "revert" => "Incoming (reverted commit)".to_string(),
         _ => match &incoming_branch {
@@ -394,9 +485,19 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
             None => "Incoming".to_string(),
         },
     };
-    let ours_label = format!("{}{}", ours_side_label, describe_commit(&ours_sha, &ours_subject));
-    let theirs_label = format!("{}{}", theirs_side_label, describe_commit(&theirs_sha, &theirs_subject));
-    let binary = [&base_text, &ours_text, &theirs_text, &working_text].iter().any(|t| t.contains('\0'));
+    let ours_label = format!(
+        "{}{}",
+        ours_side_label,
+        describe_commit(&ours_sha, &ours_subject)
+    );
+    let theirs_label = format!(
+        "{}{}",
+        theirs_side_label,
+        describe_commit(&theirs_sha, &theirs_subject)
+    );
+    let binary = [&base_text, &ours_text, &theirs_text, &working_text]
+        .iter()
+        .any(|t| t.contains('\0'));
     if binary {
         let summary = "This is a binary file and cannot be merged line by line. Choose Keep Current or Keep Incoming; nothing is written until you confirm.".to_string();
         return Ok(json!({
@@ -465,15 +566,25 @@ pub fn get_conflict_file(runner: &GitRunner, repo_path: &str, rel_path: &str) ->
 /// - `safe`: only applies high-confidence deterministic suggestions (identical sides, one side unchanged
 ///   from the base, whitespace-only differences) and leaves everything else for the user.
 /// - `ours` / `theirs` / `both`: explicitly resolves every block in every conflicted file.
-pub fn auto_resolve_conflicts(runner: &GitRunner, repo_path: &str, strategy: &str) -> Result<Value, GitError> {
+pub fn auto_resolve_conflicts(
+    runner: &GitRunner,
+    repo_path: &str,
+    strategy: &str,
+) -> Result<Value, GitError> {
     if !["safe", "ours", "theirs", "both"].contains(&strategy) {
-        return Err(GitError::new(format!("Unknown auto-resolve strategy: {strategy}")));
+        return Err(GitError::new(format!(
+            "Unknown auto-resolve strategy: {strategy}"
+        )));
     }
     let v = validate_repo(runner, repo_path)?;
     let snap = get_repo_snapshot(runner, &v.path, Some(&v))?;
     let mut conflicts: Vec<String> = snap["operation"]["conflicts"]
         .as_array()
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     if conflicts.is_empty() {
         if let Some(files) = snap["files"].as_array() {
@@ -506,14 +617,25 @@ pub fn auto_resolve_conflicts(runner: &GitRunner, repo_path: &str, strategy: &st
     Ok(json!({ "strategy": strategy, "resolved": resolved, "skipped": skipped, "failed": failed }))
 }
 
-fn auto_resolve_one(runner: &GitRunner, v: &ValidatedRepo, rel_path: &str, strategy: &str) -> Result<Value, GitError> {
+fn auto_resolve_one(
+    runner: &GitRunner,
+    v: &ValidatedRepo,
+    rel_path: &str,
+    strategy: &str,
+) -> Result<Value, GitError> {
     let abs = resolve_repo_path(&v.path, rel_path).map_err(GitError::new)?;
     let base_text = show_stage(runner, &v.path, 1, rel_path);
     let ours_text = show_stage(runner, &v.path, 2, rel_path);
     let theirs_text = show_stage(runner, &v.path, 3, rel_path);
     let working_path = Path::new(&abs);
-    let working_text = if working_path.exists() { fs::read_to_string(&abs).unwrap_or_default() } else { String::new() };
-    let binary = [&base_text, &ours_text, &theirs_text, &working_text].iter().any(|t| t.contains('\0'));
+    let working_text = if working_path.exists() {
+        fs::read_to_string(&abs).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let binary = [&base_text, &ours_text, &theirs_text, &working_text]
+        .iter()
+        .any(|t| t.contains('\0'));
     if binary {
         if strategy == "safe" || strategy == "both" {
             return Ok(json!({
@@ -522,11 +644,20 @@ fn auto_resolve_one(runner: &GitRunner, v: &ValidatedRepo, rel_path: &str, strat
             }));
         }
         resolve_binary_conflict(runner, &v.path, rel_path, strategy)?;
-        return Ok(json!({ "path": rel_path, "status": "resolved", "blocks": 1, "resolvedBlocks": 1, "remaining": 0, "binary": true }));
+        return Ok(
+            json!({ "path": rel_path, "status": "resolved", "blocks": 1, "resolvedBlocks": 1, "remaining": 0, "binary": true }),
+        );
     }
-    let eol = if working_text.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = if working_text.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let (segments, _, _) = parse_conflict_markers(&working_text);
-    let total_blocks = segments.iter().filter(|s| s["type"].as_str() == Some("conflict")).count();
+    let total_blocks = segments
+        .iter()
+        .filter(|s| s["type"].as_str() == Some("conflict"))
+        .count();
     if total_blocks == 0 {
         if count_conflict_markers(&working_text) > 0 {
             return Ok(json!({
@@ -536,7 +667,9 @@ fn auto_resolve_one(runner: &GitRunner, v: &ValidatedRepo, rel_path: &str, strat
         }
         // The working file no longer has markers but the index still records it as unmerged.
         runner.run(&v.path, &["add", "--", rel_path], &RunOptions::default())?;
-        return Ok(json!({ "path": rel_path, "status": "resolved", "blocks": 0, "resolvedBlocks": 0, "remaining": 0, "stagedExisting": true }));
+        return Ok(
+            json!({ "path": rel_path, "status": "resolved", "blocks": 0, "resolvedBlocks": 0, "remaining": 0, "stagedExisting": true }),
+        );
     }
     let mut resolved_blocks = 0usize;
     let mut remaining = 0usize;
@@ -589,36 +722,61 @@ fn auto_resolve_one(runner: &GitRunner, v: &ValidatedRepo, rel_path: &str, strat
     }))
 }
 
-pub fn resolve_conflict(runner: &GitRunner, repo_path: &str, rel_path: &str, content: &str, mark_resolved: bool) -> Result<(), GitError> {
+pub fn resolve_conflict(
+    runner: &GitRunner,
+    repo_path: &str,
+    rel_path: &str,
+    content: &str,
+    mark_resolved: bool,
+) -> Result<(), GitError> {
     let v = validate_repo(runner, repo_path)?;
     let abs = resolve_repo_path(&v.path, rel_path).map_err(GitError::new)?;
     if mark_resolved && count_conflict_markers(content) > 0 {
-        return Err(GitError::new("Cannot mark the file resolved while conflict markers remain."));
+        return Err(GitError::new(
+            "Cannot mark the file resolved while conflict markers remain.",
+        ));
     }
-    fs::write(&abs, content.as_bytes()).map_err(|e| GitError::new(format!("Could not write {rel_path}: {e}")))?;
+    fs::write(&abs, content.as_bytes())
+        .map_err(|e| GitError::new(format!("Could not write {rel_path}: {e}")))?;
     if mark_resolved {
         runner.run(&v.path, &["add", "--", rel_path], &RunOptions::default())?;
     }
     Ok(())
 }
 
-pub fn resolve_binary_conflict(runner: &GitRunner, repo_path: &str, rel_path: &str, choice: &str) -> Result<(), GitError> {
+pub fn resolve_binary_conflict(
+    runner: &GitRunner,
+    repo_path: &str,
+    rel_path: &str,
+    choice: &str,
+) -> Result<(), GitError> {
     if !["ours", "theirs", "base"].contains(&choice) {
-        return Err(GitError::new(format!("Unsupported binary conflict choice: {choice}")));
+        return Err(GitError::new(format!(
+            "Unsupported binary conflict choice: {choice}"
+        )));
     }
     let v = validate_repo(runner, repo_path)?;
     let abs = resolve_repo_path(&v.path, rel_path).map_err(GitError::new)?;
     if choice == "ours" {
-        runner.run(&v.path, &["checkout", "--ours", "--", rel_path], &RunOptions::default())?;
+        runner.run(
+            &v.path,
+            &["checkout", "--ours", "--", rel_path],
+            &RunOptions::default(),
+        )?;
     } else if choice == "theirs" {
-        runner.run(&v.path, &["checkout", "--theirs", "--", rel_path], &RunOptions::default())?;
+        runner.run(
+            &v.path,
+            &["checkout", "--theirs", "--", rel_path],
+            &RunOptions::default(),
+        )?;
     } else {
         let spec = format!(":1:{}", rel_path.replace('\\', "/"));
         let res = runner.run(&v.path, &["show", &spec], &RunOptions::default())?;
         if let Some(parent) = Path::new(&abs).parent() {
             let _ = fs::create_dir_all(parent);
         }
-        fs::write(&abs, res.stdout.as_bytes()).map_err(|e| GitError::new(format!("Could not write {rel_path}: {e}")))?;
+        fs::write(&abs, res.stdout.as_bytes())
+            .map_err(|e| GitError::new(format!("Could not write {rel_path}: {e}")))?;
     }
     runner.run(&v.path, &["add", "--", rel_path], &RunOptions::default())?;
     Ok(())

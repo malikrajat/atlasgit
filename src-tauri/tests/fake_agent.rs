@@ -3,11 +3,16 @@
 use std::io::{BufRead, Write};
 
 fn main() {
-    if std::env::var("ATLASGIT_SESSION_ID").map(|v| v.is_empty()).unwrap_or(true) {
+    if std::env::var("ATLASGIT_SESSION_ID")
+        .map(|v| v.is_empty())
+        .unwrap_or(true)
+    {
         // Invoked directly by `cargo test` as a harness-less test target (not by AgentService): do nothing.
         return;
     }
-    let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+    let cwd = std::env::current_dir()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     let branch = std::env::var("ATLASGIT_BRANCH").unwrap_or_default();
     let repo = std::env::var("ATLASGIT_REPO_PATH").unwrap_or_default();
     {
@@ -21,9 +26,13 @@ fn main() {
     }
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
-        let Ok(line) = line else { break; };
+        let Ok(line) = line else {
+            break;
+        };
         let cmd = line.trim();
-        if cmd.is_empty() { continue; }
+        if cmd.is_empty() {
+            continue;
+        }
         if cmd == "exit" {
             println!("BYE");
             let _ = std::io::stdout().flush();

@@ -59,7 +59,6 @@ export function CommandPalette() {
   };
 
   const hasRepo = Boolean(activeRepo());
-  let lastCategory = '';
 
   return (
     <div className="cmd-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>

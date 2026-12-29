@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { RendererApi } from '../shared/api';
+import { PROVIDER_WRITE_ACTIONS, enqueueProviderWrite, initProviderQueueAutoFlush, isDefinitelyOfflineError, recordProviderAudit } from './utils/providerQueue';
 
 type Handler = (payload: unknown) => void;
 
@@ -37,7 +38,13 @@ function call<T>(domain: string, method: string, args?: unknown): Promise<T> {
   return invoke<T>('atlas_call', { payload: { domain, method, args: args ?? null } });
 }
 
+export function invokeProviderActionRaw(action: string, args?: unknown): Promise<unknown> {
+  return call<unknown>('providers', 'invoke', { action, args: args ?? null });
+}
+
 export function createTauriApi(): RendererApi {
+  const rawProviderInvoke = invokeProviderActionRaw;
+  initProviderQueueAutoFlush(() => (action, args) => rawProviderInvoke(action, args));
   return {
     app: {
       bootstrap: () => call('app', 'bootstrap'),
@@ -91,6 +98,8 @@ export function createTauriApi(): RendererApi {
       listWorkspaces: () => call('repos', 'listWorkspaces'),
       saveWorkspace: (ws) => call('repos', 'saveWorkspace', { ws }),
       deleteWorkspace: (id) => call('repos', 'deleteWorkspace', { id }),
+      scanFolder: (root, opts) => call('repos', 'scanFolder', { root, maxDepth: opts?.maxDepth }),
+      importRepos: (input) => call('repos', 'importRepos', input),
     },
     layout: {
       get: () => call('layout', 'get'),
@@ -104,7 +113,27 @@ export function createTauriApi(): RendererApi {
       invoke: (repoPath, command, args) => call('git', 'invoke', { repoPath, command, args }),
     },
     providers: {
-      invoke: (action, args) => call('providers', 'invoke', { action, args }),
+      invoke: async (action, args) => {
+        if (!PROVIDER_WRITE_ACTIONS.has(action)) return rawProviderInvoke(action, args) as never;
+        const argObj = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+        const providerId = typeof argObj.id === 'string' ? argObj.id : '';
+        try {
+          const res = await rawProviderInvoke(action, args);
+          recordProviderAudit({ providerId, action, args: argObj, ok: true });
+          return res as never;
+        } catch (err) {
+          const message = err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message ?? err) : String(err);
+          if (isDefinitelyOfflineError(err)) {
+            const queued = enqueueProviderWrite(providerId, undefined, action, argObj, message);
+            if (queued) {
+              recordProviderAudit({ providerId, action, args: argObj, ok: false, queued: true, message });
+              throw new Error(`Offline: ${action} was saved to the offline write queue and will retry when the provider is reachable again. (${message})`);
+            }
+          }
+          recordProviderAudit({ providerId, action, args: argObj, ok: false, message });
+          throw err;
+        }
+      },
     },
     ai: {
       invoke: (action, args) => call('ai', 'invoke', { action, args }),

@@ -1,14 +1,30 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Archive, ArrowUpRight, BellOff, Check, CircleDot, Clock, Copy, ExternalLink, Filter, GitBranch, GitPullRequest,
-  Globe, Inbox, Pin, PinOff, Plus, RefreshCw, Radar, Search, Sparkles, Star, Users, X, Zap, ChevronDown,
+  AlertTriangle,
+  ArrowUpRight,
+  BellOff,
+  CircleDot,
+  Clock,
+  ExternalLink,
+  GitBranch,
+  GitPullRequest,
+  Globe,
+  Inbox,
+  Pin,
+  PinOff,
+  RefreshCw,
+  Radar,
+  Search,
+  Star,
+  Users,
+  X,
+  Zap,
 } from 'lucide-react';
-import { useApp, shortSha } from '../store';
+import { useApp } from '../store';
 import { PROVIDER_META } from '../../shared/defaults';
 import type { Issue, RadarItem, ProviderConfig, PullRequest } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import { EmptyState, Spinner, StatusPill } from '../components/ui';
-import { createBranchAction } from '../actions';
 
 interface RadarRow {
   id: string;

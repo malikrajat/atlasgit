@@ -3,6 +3,7 @@ pub mod ai;
 pub mod gc;
 pub mod locales;
 pub mod logger;
+pub mod net;
 pub mod notify;
 pub mod providers;
 pub mod team;

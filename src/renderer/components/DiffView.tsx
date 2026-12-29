@@ -1,11 +1,32 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { diffWords } from 'diff';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Binary, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Edit3, Eye,
-  FileCode2, FileDiff as FileDiffIcon, FileText, GitCompareArrows, History, Info, Minus, Plus, RefreshCw, RotateCcw, Rows3, Search, SplitSquareHorizontal,
-  StretchHorizontal, Trash2, Undo2, X, Columns2, WrapText, Sparkles,
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Binary,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Edit3,
+  FileCode2,
+  FileDiff as FileDiffIcon,
+  FileText,
+  GitCompareArrows,
+  History,
+  Plus,
+  Rows3,
+  Search,
+  Trash2,
+  Undo2,
+  X,
+  Columns2,
+  WrapText,
+  Sparkles,
 } from 'lucide-react';
-import { useApp, shortSha } from '../store';
+import { useApp } from '../store';
 import { explainFileAction } from '../actions';
 import type { DiffHunk, DiffLine, DiffResult, FileDiff, RepoSnapshot, TabView } from '../../shared/types';
 import { buildSideBySide } from '../../shared/graph';
@@ -72,7 +93,7 @@ function fileStatusText(f: FileDiff): string {
   return 'Modified';
 }
 
-export function DiffView({ repoPath, snap, tabId, view }: { repoPath: string; snap: RepoSnapshot; tabId: string; view: DiffTabView }) {
+export function DiffView({ repoPath, tabId, view }: { repoPath: string; snap: RepoSnapshot; tabId: string; view: DiffTabView }) {
   const s = useApp();
   const revision = s.revisions[repoPath] ?? 0;
   const [result, setResult] = useState<DiffResult | null>(null);
@@ -117,7 +138,6 @@ export function DiffView({ repoPath, snap, tabId, view }: { repoPath: string; sn
   const canDiscard = view.source.type === 'worktree';
   const canSelectLines = isStagingSource && Boolean(file) && result?.files.length === 1;
   const frags = useMemo(() => (file ? computeWordFragments(file.hunks) : {}), [file]);
-  const sideRows = useMemo(() => (file ? file.hunks.map((h) => buildSideBySide(h.lines.filter((l) => l.kind !== 'noeol'))) : []), [file]);
 
   const flatHunks = file?.hunks ?? [];
   const matches = useMemo(() => {
@@ -307,7 +327,6 @@ export function DiffView({ repoPath, snap, tabId, view }: { repoPath: string; sn
 
   const fileIndex = result && file ? result.files.findIndex((f) => f.path === file.path) : -1;
   const headerPath = file?.path ?? view.label ?? view.file ?? 'Diff';
-  const sourceBadge = view.source.type === 'staged' ? 'Staged' : view.source.type === 'worktree' ? 'Unstaged' : view.source.type === 'untracked' ? 'Untracked' : view.source.type === 'commit' ? `Commit ${shortSha(view.source.sha)}` : view.source.type === 'stash' ? 'Stash' : view.source.type === 'range' ? `${view.source.from} → ${view.source.to}` : 'Compare';
 
   return (
     <div className="diff-view">

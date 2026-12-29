@@ -79,13 +79,19 @@ impl Vault {
 
 #[cfg(windows)]
 fn dpapi_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
     use windows_sys::Win32::Foundation::LocalFree;
-    let mut input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-    let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
     let ok = unsafe {
         CryptProtectData(
-            &mut input,
+            &input,
             std::ptr::null(),
             std::ptr::null(),
             std::ptr::null_mut(),
@@ -95,23 +101,34 @@ fn dpapi_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
         )
     };
     if ok == 0 {
-        return Err(format!("Windows DPAPI encryption failed: {}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "Windows DPAPI encryption failed: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
     let out = slice.to_vec();
-    unsafe { LocalFree(output.pbData as *mut core::ffi::c_void); }
+    unsafe {
+        LocalFree(output.pbData as *mut core::ffi::c_void);
+    }
     Ok(out)
 }
 
 #[cfg(windows)]
 fn dpapi_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
     use windows_sys::Win32::Foundation::LocalFree;
-    let mut input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-    let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
     let ok = unsafe {
         CryptUnprotectData(
-            &mut input,
+            &input,
             std::ptr::null_mut(),
             std::ptr::null(),
             std::ptr::null_mut(),
@@ -121,11 +138,16 @@ fn dpapi_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
         )
     };
     if ok == 0 {
-        return Err(format!("Windows DPAPI decryption failed: {}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "Windows DPAPI decryption failed: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
     let out = slice.to_vec();
-    unsafe { LocalFree(output.pbData as *mut core::ffi::c_void); }
+    unsafe {
+        LocalFree(output.pbData as *mut core::ffi::c_void);
+    }
     Ok(out)
 }
 
@@ -148,7 +170,10 @@ const KEY_FILE: &str = "vault.key";
 #[cfg(not(windows))]
 impl Vault {
     fn key(&self) -> Result<[u8; 32], String> {
-        let mut guard = self.key.lock().map_err(|_| "Vault key state is unavailable.".to_string())?;
+        let mut guard = self
+            .key
+            .lock()
+            .map_err(|_| "Vault key state is unavailable.".to_string())?;
         if let Some(k) = *guard {
             return Ok(k);
         }
@@ -171,10 +196,14 @@ impl Vault {
         use chacha20poly1305::aead::{Aead, KeyInit};
         use chacha20poly1305::{XChaCha20Poly1305, XNonce};
         let key = self.key()?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&key).map_err(|_| "Invalid vault key.".to_string())?;
+        let cipher = XChaCha20Poly1305::new_from_slice(&key)
+            .map_err(|_| "Invalid vault key.".to_string())?;
         let mut nonce = [0u8; NONCE_LEN];
-        getrandom::fill(&mut nonce).map_err(|e| format!("Could not generate encryption nonce: {e}"))?;
-        let sealed = cipher.encrypt(XNonce::from_slice(&nonce), plain).map_err(|_| "Could not encrypt credential.".to_string())?;
+        getrandom::fill(&mut nonce)
+            .map_err(|e| format!("Could not generate encryption nonce: {e}"))?;
+        let sealed = cipher
+            .encrypt(XNonce::from_slice(&nonce), plain)
+            .map_err(|_| "Could not encrypt credential.".to_string())?;
         let mut out = Vec::with_capacity(PORTABLE_PREFIX.len() + NONCE_LEN + sealed.len());
         out.extend_from_slice(PORTABLE_PREFIX);
         out.extend_from_slice(&nonce);
@@ -183,21 +212,25 @@ impl Vault {
     }
 
     fn open_portable(&self, data: &[u8]) -> Result<Vec<u8>, String> {
+        use base64::Engine;
         use chacha20poly1305::aead::{Aead, KeyInit};
         use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-        use base64::Engine;
         // Legacy migration: earlier non-Windows development builds stored base64 only.
         // Reading it is supported so existing installs do not lose credentials; the next
         // write re-seals the value with authenticated encryption.
         if !data.starts_with(PORTABLE_PREFIX) {
-            let s = std::str::from_utf8(data).map_err(|_| "Stored credential is corrupted.".to_string())?;
-            return base64::engine::general_purpose::STANDARD.decode(s.trim()).map_err(|e| format!("Credential decode failed: {e}"));
+            let s = std::str::from_utf8(data)
+                .map_err(|_| "Stored credential is corrupted.".to_string())?;
+            return base64::engine::general_purpose::STANDARD
+                .decode(s.trim())
+                .map_err(|e| format!("Credential decode failed: {e}"));
         }
         if data.len() < PORTABLE_PREFIX.len() + NONCE_LEN + 16 {
             return Err("Stored credential is truncated or corrupted.".into());
         }
         let key = self.key()?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&key).map_err(|_| "Invalid vault key.".to_string())?;
+        let cipher = XChaCha20Poly1305::new_from_slice(&key)
+            .map_err(|_| "Invalid vault key.".to_string())?;
         let nonce_start = PORTABLE_PREFIX.len();
         let nonce = XNonce::from_slice(&data[nonce_start..nonce_start + NONCE_LEN]);
         cipher
@@ -211,14 +244,17 @@ fn load_or_create_key_file(db_path: &str) -> Result<[u8; 32], String> {
     use std::io::{Read, Write};
     let db = std::path::Path::new(db_path);
     let Some(parent) = db.parent() else {
-        return Err("Could not determine the application data folder for credential storage.".into());
+        return Err(
+            "Could not determine the application data folder for credential storage.".into(),
+        );
     };
     std::fs::create_dir_all(parent).map_err(|e| format!("Could not create data folder: {e}"))?;
     let key_path = parent.join(KEY_FILE);
     match std::fs::File::open(&key_path) {
         Ok(mut f) => {
             let mut buf = Vec::new();
-            f.read_to_end(&mut buf).map_err(|e| format!("Could not read vault key: {e}"))?;
+            f.read_to_end(&mut buf)
+                .map_err(|e| format!("Could not read vault key: {e}"))?;
             if buf.len() != 32 {
                 return Err("Vault key file is invalid (expected 32 bytes).".into());
             }
@@ -238,7 +274,8 @@ fn load_or_create_key_file(db_path: &str) -> Result<[u8; 32], String> {
             }
             match opts.open(&key_path) {
                 Ok(mut f) => {
-                    f.write_all(&key).map_err(|e| format!("Could not write vault key: {e}"))?;
+                    f.write_all(&key)
+                        .map_err(|e| format!("Could not write vault key: {e}"))?;
                     f.sync_all().ok();
                     Ok(key)
                 }
@@ -268,14 +305,28 @@ mod tests {
 
     #[test]
     fn portable_seal_roundtrip_and_tamper_detection() {
-        let dir = std::env::temp_dir().join(format!("atlasgit-vault-test-{}", crate::defaults::new_id("")));
+        let dir = std::env::temp_dir().join(format!(
+            "atlasgit-vault-test-{}",
+            crate::defaults::new_id("")
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let db = dir.join("atlasgit.db").to_string_lossy().to_string();
         let store = Arc::new(Mutex::new(Store::open(&db).unwrap()));
         let vault = Vault::new(store);
         vault.set("k", "super-secret-token", "hint").unwrap();
-        assert_eq!(vault.get("k").unwrap().as_deref(), Some("super-secret-token"));
-        let (cipher, _) = { vault.store.lock().unwrap().get_credential("k").unwrap().unwrap() };
+        assert_eq!(
+            vault.get("k").unwrap().as_deref(),
+            Some("super-secret-token")
+        );
+        let (cipher, _) = {
+            vault
+                .store
+                .lock()
+                .unwrap()
+                .get_credential("k")
+                .unwrap()
+                .unwrap()
+        };
         assert!(cipher.starts_with(PORTABLE_PREFIX));
         let mut tampered = cipher.clone();
         let last = tampered.len() - 1;

@@ -1,20 +1,54 @@
 import type { ReactNode } from 'react';
 import {
-  Activity, Archive, ArrowDownToLine, ArrowUpToLine, Boxes, CircleDot, Cloud, Command, Download, ExternalLink, FileCode2, FileDiff, FilePlus2,
-  FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Info, Layers, ListTree, Logs, Plus, RefreshCw,
-  Radar, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Users, Zap,
+  Activity, Archive, ArrowDownToLine, ArrowUpToLine, Boxes, Check, CircleDot, Cloud, Command, Download, ExternalLink, FileCode2, FileDiff, FilePlus2,
+  FolderGit2, FolderOpen, FolderSearch, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Heart, Info, Layers, ListTree, Logs, Plus, RefreshCw,
+  Radar, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { useApp } from './store';
 import { t } from './i18n';
 import { DEFAULT_SHORTCUTS } from '../shared/defaults';
 import { repoWebLinkFromRemotes } from '../shared/repoUrl';
 import { openRepoWebLink } from './utils/repoBrowser';
+import { openSponsorLink } from './utils/sponsor';
 import {
-  activeRepo, addRemoteAction, applyPatchAction, autoResolveConflictsAction, bisectFlow, changelogAction, checkoutBranchAction, composeCommitsAction, continueOperationAction,
-  createBranchAction, createPatchAction, createTagAction, createWorktreeAction, dropCommitAction, explainAction, fetchActiveRepo, generateGitignoreAction, openCopilotTab, openInteractiveRebase, openPullRequestsForRepo, openRebaseWizard,
-  openTerminalTab, preCommitReviewAction, prePushReviewAction, repoBriefAction, standupSummaryAction,
-  pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, runMaintenanceAction, showRepoInfoAction, skipOperationAction, abortOperationAction,
-  stashApplyAction, stashPushAction, stashWithAiMessageAction, suggestBranchNameAction, undoActive,
+  activeRepo,
+  addRemoteAction,
+  applyPatchAction,
+  autoResolveConflictsAction,
+  bisectFlow,
+  changelogAction,
+  composeCommitsAction,
+  continueOperationAction,
+  createBranchAction,
+  createPatchAction,
+  createTagAction,
+  createWorktreeAction,
+  dropCommitAction,
+  explainAction,
+  fetchActiveRepo,
+  generateGitignoreAction,
+  openCopilotTab,
+  openInteractiveRebase,
+  openPullRequestsForRepo,
+  openRebaseWizard,
+  openTerminalTab,
+  preCommitReviewAction,
+  prePushReviewAction,
+  repoBriefAction,
+  standupSummaryAction,
+  pullActiveRepo,
+  pushActiveRepo,
+  redoActive,
+  refreshActiveRepo,
+  runMaintenanceAction,
+  showRepoInfoAction,
+  skipOperationAction,
+  abortOperationAction,
+  stashApplyAction,
+  stashPushAction,
+  stashWithAiMessageAction,
+  suggestBranchNameAction,
+  undoActive,
 } from './actions';
 
 export interface CommandDef {
@@ -38,8 +72,11 @@ export const COMMANDS: CommandDef[] = [
   { id: 'app.openRepo', title: t('Open Repo…'), category: 'Repository', icon: <FolderOpen size={15} />, run: () => useApp.getState().openRepoDialog() },
   { id: 'app.cloneRepo', title: t('Clone Repo…'), category: 'Repository', icon: <Download size={15} />, run: () => useApp.getState().openCustomModal('clone') },
   { id: 'app.initRepo', title: t('Init Repo…'), category: 'Repository', icon: <Plus size={15} />, run: () => useApp.getState().openCustomModal('init') },
+  { id: 'app.importFolder', title: 'Import Repositories from Folder…', category: 'Repository', keywords: 'bulk master folder scan import repos projects', icon: <FolderSearch size={15} />, run: () => useApp.getState().openCustomModal('folder-import') },
   { id: 'app.newTab', title: t('New Tab'), category: 'Application', icon: <Plus size={15} />, run: () => useApp.getState().newTab('start') },
   { id: 'app.closeTab', title: t('Close Tab'), category: 'Application', icon: <Command size={15} />, run: () => useApp.getState().closeTab(useApp.getState().activeTabId) },
+  { id: 'app.closeRepoTabs', title: 'Close All Repository Tabs', category: 'Application', keywords: 'tabs tidy clean close repos', icon: <X size={15} />, run: () => useApp.getState().closeRepoTabs() },
+  { id: 'app.sponsor', title: 'Sponsor AtlasGit on GitHub…', category: 'Application', keywords: 'donate support sponsor heart', icon: <Heart size={15} />, run: () => openSponsorLink((message) => useApp.getState().toast('error', 'Could not open GitHub Sponsors', message)) },
   { id: 'app.reopenTab', title: t('Reopen Closed Tab'), category: 'Application', icon: <Command size={15} />, run: () => useApp.getState().reopenClosedTab() },
   { id: 'app.preferences', title: `${t('Preferences')}…`, category: 'Application', icon: <Settings size={15} />, run: () => useApp.getState().setPreferencesOpen(true, 'General') },
   { id: 'app.toggleLeftPanel', title: 'Toggle Left Panel', category: 'View', icon: <ListTree size={15} />, run: () => { const s = useApp.getState(); s.updateLayout({ leftCollapsed: !s.leftCollapsed }); } },
@@ -54,6 +91,9 @@ export const COMMANDS: CommandDef[] = [
   // Navigation
   { id: 'view.radar', title: 'Open Radar', category: 'Navigate', icon: <Radar size={15} />, run: () => useApp.getState().newTab('radar') },
   { id: 'view.repoManagement', title: 'Open Repository Management', category: 'Navigate', keywords: 'repo groups repos repositories', icon: <FolderGit2 size={15} />, run: () => useApp.getState().newTab('repo-management') },
+  { id: 'view.repoGroups', title: 'Open Repo Groups', category: 'Navigate', keywords: 'repo groups manage repositories', icon: <Layers size={15} />, run: () => useApp.getState().newTab('repo-groups') },
+  { id: 'view.remoteRepositories', title: 'Open GitHub Remote Repositories', category: 'Navigate', keywords: 'github remote repos browse code releases pages insights collaborators rulesets webhooks search without clone', icon: <Cloud size={15} />, run: () => useApp.getState().newTab('remote-repo') },
+  { id: 'view.githubHub', title: 'Open GitHub Hub', category: 'Navigate', keywords: 'github notifications inbox mentions organizations teams roles audit sso scim gists sponsors copilot marketplace apps', icon: <Users size={15} />, run: () => useApp.getState().newTab('github-hub') },
   { id: 'nav.pullRequestsRepo', title: 'Open Pull Requests for This Repository', category: 'Navigate', keywords: 'pr review merge current repo', icon: <GitPullRequest size={15} />, requiresRepo: true, run: () => openPullRequestsForRepo() },
   { id: 'nav.pullRequests', title: 'Open All Pull Requests', category: 'Navigate', keywords: 'pr review merge open all repositories integrations', icon: <GitPullRequest size={15} />, run: () => useApp.getState().newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } }) },
   { id: 'nav.issues', title: 'Open Issues', category: 'Navigate', icon: <CircleDot size={15} />, run: () => useApp.getState().newTab('issues') },
@@ -123,6 +163,28 @@ export const COMMANDS: CommandDef[] = [
   { id: 'git.openInBrowser', title: 'Open Repository in Browser (GitHub / GitLab / Remote)', category: 'Repository', keywords: 'github gitlab bitbucket azure browser web remote url page homepage link', icon: <ExternalLink size={15} />, requiresRepo: true, run: () => { const a = activeRepo(); if (!a) return; void openRepoWebLink(repoWebLinkFromRemotes(a.snap.remotes), a.snap.name); } },
   { id: 'git.openExternalEditor', title: 'Open Repository in External Editor', category: 'Repository', icon: <FileCode2 size={15} />, requiresRepo: true, run: async () => { const a = activeRepo(); if (!a) return; try { await window.atlas.git.invoke(a.repoPath, 'openInExternal', { tool: 'editor', path: a.repoPath, file: '.' }); } catch (err) { useApp.getState().toast('error', 'External editor unavailable', (err as { message?: string }).message ?? String(err)); } } },
   { id: 'git.openExternalTerminal', title: 'Open Repository in External Terminal', category: 'Repository', icon: <Terminal size={15} />, requiresRepo: true, run: async () => { const a = activeRepo(); if (!a) return; try { await window.atlas.git.invoke(a.repoPath, 'openInExternal', { tool: 'terminal', path: a.repoPath, file: '.' }); } catch (err) { useApp.getState().toast('error', 'External terminal unavailable', (err as { message?: string }).message ?? String(err)); } } },
+
+  // Pull requests & issues (keyboard-first management)
+  { id: 'pr.refresh', title: 'Pull Requests: Refresh list and details', category: 'Pull Requests', keywords: 'reload sync provider', icon: <RefreshCw size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'refresh' } })) },
+  { id: 'pr.focusSearch', title: 'Pull Requests: Focus search', category: 'Pull Requests', keywords: 'filter find', icon: <Search size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'focusSearch' } })) },
+  { id: 'pr.toggleFilters', title: 'Pull Requests: Toggle advanced filters', category: 'Pull Requests', keywords: 'filter panel', icon: <SlidersHorizontal size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'toggleFilters' } })) },
+  { id: 'pr.clearFilters', title: 'Pull Requests: Clear filters and search', category: 'Pull Requests', keywords: 'reset', icon: <X size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'clearFilters' } })) },
+  { id: 'pr.refreshSelected', title: 'Pull Requests: Refresh selected details', category: 'Pull Requests', keywords: 'reload current', icon: <RefreshCw size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'refreshSelected' } })) },
+  { id: 'pr.approveSelected', title: 'Pull Requests: Approve selected pull request', category: 'Pull Requests', keywords: 'review approve', icon: <Check size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'approveSelected' } })) },
+  { id: 'pr.requestChangesSelected', title: 'Pull Requests: Request changes on selected pull request', category: 'Pull Requests', keywords: 'review changes', icon: <GitPullRequest size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'requestChangesSelected' } })) },
+  { id: 'pr.mergeSelected', title: 'Pull Requests: Merge selected pull request', category: 'Pull Requests', keywords: 'merge provider', icon: <GitMerge size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'mergeSelected' } })) },
+  { id: 'pr.export', title: 'Pull Requests: Export loaded PRs for offline review', category: 'Pull Requests', keywords: 'json report clipboard', icon: <Download size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'exportPrs' } })) },
+  { id: 'pr.import', title: 'Pull Requests: Import offline PR export', category: 'Pull Requests', keywords: 'json offline report', icon: <FilePlus2 size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:pr-command', { detail: { command: 'importPrs' } })) },
+  { id: 'issue.refresh', title: 'Issues: Refresh list and details', category: 'Issues', keywords: 'reload sync provider', icon: <RefreshCw size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'refresh' } })) },
+  { id: 'issue.focusSearch', title: 'Issues: Focus search', category: 'Issues', keywords: 'filter find', icon: <Search size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'focusSearch' } })) },
+  { id: 'issue.toggleFilters', title: 'Issues: Toggle advanced filters', category: 'Issues', keywords: 'filter panel', icon: <SlidersHorizontal size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'toggleFilters' } })) },
+  { id: 'issue.clearFilters', title: 'Issues: Clear filters and search', category: 'Issues', keywords: 'reset', icon: <X size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'clearFilters' } })) },
+  { id: 'issue.refreshSelected', title: 'Issues: Refresh selected issue', category: 'Issues', keywords: 'reload current', icon: <RefreshCw size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'refreshSelected' } })) },
+  { id: 'issue.closeSelected', title: 'Issues: Close selected issue as completed', category: 'Issues', keywords: 'resolve done', icon: <Check size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'closeSelected' } })) },
+  { id: 'issue.reopenSelected', title: 'Issues: Reopen selected issue', category: 'Issues', keywords: 'open', icon: <CircleDot size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'reopenSelected' } })) },
+  { id: 'issue.updateStatusSelected', title: 'Issues: Update selected issue status', category: 'Issues', keywords: 'state transition', icon: <GitMerge size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'updateStatusSelected' } })) },
+  { id: 'issue.export', title: 'Issues: Export loaded issues for offline review', category: 'Issues', keywords: 'json report clipboard', icon: <Download size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'exportIssues' } })) },
+  { id: 'issue.import', title: 'Issues: Import offline issue export', category: 'Issues', keywords: 'json offline report', icon: <FilePlus2 size={15} />, run: () => window.dispatchEvent(new CustomEvent('atlas:issue-command', { detail: { command: 'importIssues' } })) },
 
   // Preferences
   { id: 'prefs.general', title: 'Preferences: General', category: 'Preferences', icon: <Settings size={15} />, run: () => useApp.getState().setPreferencesOpen(true, 'General') },

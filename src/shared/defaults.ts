@@ -12,7 +12,7 @@ export const DEFAULT_GITFLOW: GitflowConfig = {
   keepSubmodulesUpToDate: true,
 };
 
-export const DEFAULT_WORKSPACE_COLOR = '#35c2a1';
+export const DEFAULT_WORKSPACE_COLOR = '#6f8cff';
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
   'app.commandPalette': 'Ctrl+P',
@@ -57,10 +57,10 @@ export const DEFAULT_LAYOUT: SessionLayout = {
 export function defaultPreferences(): AppPreferences {
   return {
     theme: 'dark',
-    customAccent: '#35c2a1',
-    customBackground: '#0e121b',
-    fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Ubuntu", Cantarell, sans-serif',
-    fontSize: 13,
+    customAccent: '#7da2ff',
+    customBackground: '#111827',
+    fontFamily: '"Segoe UI Variable Text", "Inter", "Segoe UI", system-ui, -apple-system, "Ubuntu", Cantarell, sans-serif',
+    fontSize: 14,
     monoFont: '"Cascadia Code", "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace',
     autoFetchInterval: 0,
     autoPrune: true,
@@ -72,6 +72,10 @@ export function defaultPreferences(): AppPreferences {
     autoGcGitRepositories: true,
     autoGcRetentionDays: 30,
     rememberTabs: true,
+    startPageDefault: true,
+    pinRepositoriesPage: true,
+    pinRepoGroupsPage: true,
+    reuseRepoTab: false,
     gitExecutable: 'git',
     gitLongpaths: true,
     gitAutoCrlf: 'true',
@@ -130,7 +134,7 @@ export function defaultPreferences(): AppPreferences {
     },
     shortcuts: { ...DEFAULT_SHORTCUTS },
     dismissedAiCoach: false,
-    defaultWorkspaceColor: '#35c2a1',
+    defaultWorkspaceColor: '#6f8cff',
     teamServerUrl: '',
     teamAutoPublish: false,
     crashReportingConsent: false,
@@ -152,6 +156,9 @@ export function defaultPreferences(): AppPreferences {
     developerHireUrl: '',
     developerContactUrl: '',
     developerGitHub: 'https://github.com/malikrajat',
+    prSavedSearches: [],
+    issueSavedSearches: [],
+    issueBranchLinks: {},
   };
 }
 

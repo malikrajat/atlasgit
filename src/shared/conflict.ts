@@ -9,7 +9,6 @@ export interface ParsedConflicts {
 
 /** Parse a working-tree file containing 2-way or diff3 conflict markers. */
 export function parseConflictMarkers(text: string): ParsedConflicts {
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
   // A trailing newline yields one empty sentinel that we must not duplicate.
   const hadTrailing = text.endsWith('\n');

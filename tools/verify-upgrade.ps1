@@ -2,8 +2,8 @@ param(
   [Parameter(Mandatory = $true)][string]$OldInstaller,
   [Parameter(Mandatory = $true)][string]$NewInstaller,
   [string]$OldVersion = "1.6.0",
-  [string]$NewVersion = "1.17.0",
-  [string]$DataDir = "D:\project\karaken\.tmp\upgrade-data"
+  [string]$NewVersion = "2.0.0",
+  [string]$DataDir = "D:\project\atlesgit\.tmp\upgrade-data"
 )
 # Verifies an in-place upgrade preserves profile data. Pass local paths to an
 # earlier release and the new release; old local installer builds were

@@ -1,8 +1,39 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Archive, ArrowDown, ArrowUp, Boxes, Check, ChevronDown, ChevronRight, CircleDot, Cloud, Copy, ExternalLink, FileCode2, Folder,
-  FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Info, Tag, History, Lock, MoreHorizontal,
-  Pencil, Pin, Play, Plus, RefreshCw, RotateCcw, Search, SquareTerminal, Star, Trash2, Unlock, Users, Zap, CircleStop, Rocket, Layers,
+  Archive,
+  ArrowUp,
+  Boxes,
+  Check,
+  ChevronDown,
+  CircleDot,
+  Cloud,
+  Copy,
+  ExternalLink,
+  FileCode2,
+  Folder,
+  FolderGit2,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
+  GitPullRequest,
+  Info,
+  Tag,
+  Lock,
+  Pencil,
+  Pin,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SquareTerminal,
+  Trash2,
+  Unlock,
+  Users,
+  Zap,
+  CircleStop,
+  Layers,
 } from 'lucide-react';
 import { t } from '../i18n';
 import { useApp, shortSha } from '../store';
@@ -11,14 +42,39 @@ import { APP_CONFIG } from '../../shared/config';
 import { GRAPH_PALETTE as PALETTE } from '../../shared/graph';
 import { repoWebLink } from '../../shared/repoUrl';
 import { prScopeFromRemotes, selectHostingProvider } from '../../shared/prScope';
-import type { BranchInfo, RepoSnapshot, StashInfo, TagInfo, WorktreeInfo } from '../../shared/types';
+import type { BranchInfo, RepoSnapshot, StashInfo, TagInfo } from '../../shared/types';
 import { colorForSeed, relativeTime } from '../utils/format';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import {
-  activeRepo, addRemoteAction, checkoutBranchAction, cherryPickAction, createBranchAction, createPatchAction, createPullRequestFromBranch, createTagAction,
-  createWorktreeAction, deleteBranchAction, deleteTagAction, editRemoteUrlAction, explainAction, fetchActiveRepo, mergeBranchAction,
-  openInteractiveRebase, openPullRequestsForRepo, rebaseOntoAction, refreshActiveRepo, removeRemoteAction, removeWorktreeAction, renameBranchAction,
-  requireRepo, resetAction, revertCommitAction, setUpstreamAction, stashApplyAction, stashBranchAction, stashDropAction, stashPushAction,
+  activeRepo,
+  addRemoteAction,
+  checkoutBranchAction,
+  cherryPickAction,
+  createBranchAction,
+  createPatchAction,
+  createPullRequestFromBranch,
+  createTagAction,
+  createWorktreeAction,
+  deleteBranchAction,
+  deleteTagAction,
+  editRemoteUrlAction,
+  explainAction,
+  fetchActiveRepo,
+  mergeBranchAction,
+  openInteractiveRebase,
+  openPullRequestsForRepo,
+  rebaseOntoAction,
+  refreshActiveRepo,
+  removeRemoteAction,
+  removeWorktreeAction,
+  renameBranchAction,
+  requireRepo,
+  revertCommitAction,
+  setUpstreamAction,
+  stashApplyAction,
+  stashBranchAction,
+  stashDropAction,
+  stashPushAction,
 } from '../actions';
 import type { ContextItem } from './ContextMenu';
 
@@ -75,10 +131,6 @@ export function LeftPanel() {
     );
   }
   const { repoPath, snap } = a;
-
-  const verify = async (path?: string): Promise<void> => {
-    if (!path) { s.toast('error', 'File unavailable', 'The file was not found in this revision.'); return; }
-  };
 
   const copy = async (text: string, label: string): Promise<void> => {
     await window.atlas.app.clipboardWrite(text);
@@ -222,24 +274,30 @@ export function LeftPanel() {
         <div className="left-section-body">
           {localBranches.length === 0 && <div className="left-empty">{filter ? 'No matching local branches.' : 'No local branches yet.'}</div>}
           {localBranches.map((b) => (
-            <button
+            <div
               key={b.ref}
+              role="button"
+              tabIndex={0}
               className={`left-row ${b.isCurrent ? 'current' : ''}`}
-              style={{ borderLeftColor: localBranchColor(b) }}
+              style={{ borderLeftColor: localBranchColor(b), cursor: 'pointer' }}
               title={`${b.name}${b.upstream ? ` → ${b.upstream}` : ''} • ${b.subject ?? ''}`}
               onClick={() => { if (!b.isCurrent) void checkoutBranchAction(b.name); }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!b.isCurrent) void checkoutBranchAction(b.name); }
+              }}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.showContext(e.clientX, e.clientY, branchMenu(b)); }}
             >
               <span className="lr-icon">{b.isCurrent ? <Check size={14} color="var(--success)" /> : b.isPinned ? <Pin size={13} className="lr-pin" /> : <GitBranch size={14} />}</span>
               <span className="lr-name">{b.name}</span>
               <span className="lr-actions">
-                <span className="mini-btn" title="Pin / unpin" onClick={(e) => { e.stopPropagation(); void pinBranch(b); }}><Pin size={11} /></span>
+                <button type="button" className="mini-btn" title="Pin / unpin" aria-label={`Pin or unpin ${b.name}`} onClick={(e) => { e.stopPropagation(); void pinBranch(b); }}><Pin size={11} /></button>
               </span>
               {b.isGone && <span className="lr-badge gone" title="Upstream branch is gone">gone</span>}
               {b.ahead > 0 && <span className="lr-badge up" title="Ahead of upstream">↑{b.ahead}</span>}
               {b.behind > 0 && <span className="lr-badge down" title="Behind upstream">↓{b.behind}</span>}
               {b.isPinned && <Pin size={11} className="lr-pin" />}
-            </button>
+            </div>
           ))}
         </div>
       )}
@@ -539,7 +597,13 @@ export function LeftPanel() {
               <div
                 key={sess.id}
                 className={`agent-card ${s.terminalSessionId === sess.id && s.terminalOpen ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
                 onClick={() => s.setTerminal(true, sess.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); s.setTerminal(true, sess.id); }
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   s.showContext(e.clientX, e.clientY, [
@@ -582,16 +646,29 @@ export function LeftPanel() {
                 </div>
               </div>
             ))}
-            {plainWorktrees.map((w) => (
-              <div key={w.path} className="agent-card" onClick={() => { if (!w.missing) void s.openRepo(w.path); }}>
-                <div className="agent-card-top"><GitBranch size={13} /><span className="ac-branch">{w.branch || `detached ${shortSha(w.head)}`}</span>{w.locked && <Lock size={12} />}</div>
-                <div className="agent-card-sub"><Folder size={12} /> {w.path.split(/[\\/]/).filter(Boolean).pop()} <span className="dim">· worktree</span></div>
-                <div className="agent-card-actions" onClick={(e) => e.stopPropagation()}>
-                  <button className="mini-btn accent" onClick={() => void s.openRepo(w.path)}><FolderOpen size={11} /> Open</button>
-                  <button className="mini-btn danger" onClick={() => void removeWorktreeAction(w.path, w.branch)}><Trash2 size={11} /> Remove</button>
+            {plainWorktrees.map((w) => {
+              const openWorktree = (): void => { if (!w.missing) void s.openRepo(w.path); };
+              return (
+                <div
+                  key={w.path}
+                  className="agent-card"
+                  role="button"
+                  tabIndex={0}
+                  onClick={openWorktree}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openWorktree(); }
+                  }}
+                >
+                  <div className="agent-card-top"><GitBranch size={13} /><span className="ac-branch">{w.branch || `detached ${shortSha(w.head)}`}</span>{w.locked && <Lock size={12} />}</div>
+                  <div className="agent-card-sub"><Folder size={12} /> {w.path.split(/[\\/]/).filter(Boolean).pop()} <span className="dim">· worktree</span></div>
+                  <div className="agent-card-actions" onClick={(e) => e.stopPropagation()}>
+                    <button className="mini-btn accent" onClick={() => void s.openRepo(w.path)}><FolderOpen size={11} /> Open</button>
+                    <button className="mini-btn danger" onClick={() => void removeWorktreeAction(w.path, w.branch)}><Trash2 size={11} /> Remove</button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,18 +1,66 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, Archive, Bell, BookOpen, Boxes, CircleDot, Command, Copy, ExternalLink, FilePlus2, FolderGit2,
-  FolderOpen, GitBranch, GitCommitHorizontal, GitCompareArrows, GitPullRequest, Info, LayoutDashboard, LayoutGrid, LogOut,
-  Maximize2, Minus, PanelLeft, PanelBottom, PanelRight, Plus, Radar, Scissors, Search, Settings, Sparkles, SquareTerminal, Tag,
-  Redo2, Undo2, Users, X, ZoomIn, ZoomOut, ClipboardPaste, TextSelect, UserRound, RefreshCw, CircleHelp, Check, Terminal,
+  Activity,
+  Bell,
+  BookOpen,
+  Boxes,
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  Cloud,
+  Command,
+  Copy,
+  ExternalLink,
+  FilePlus2,
+  FolderGit2,
+  FolderOpen,
+  FolderSearch,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Heart,
+  Info,
+  Layers,
+  LayoutDashboard,
+  LayoutGrid,
+  List,
+  LogOut,
+  Maximize2,
+  PanelLeft,
+  PanelBottom,
+  PanelRight,
+  Pin,
+  Plus,
+  Radar,
+  Scissors,
+  Search,
+  Settings,
+  Sparkles,
+  SquareTerminal,
+  Redo2,
+  Undo2,
+  Users,
+  X,
+  ZoomIn,
+  ZoomOut,
+  ClipboardPaste,
+  TextSelect,
+  UserRound,
+  RefreshCw,
+  CircleHelp,
+  Check,
 } from 'lucide-react';
 import { useApp } from '../store';
 import {
-  activeRepo, composeCommitsAction, createBranchAction, createPatchAction, createTagAction, createWorktreeAction, fetchActiveRepo,
-  openInteractiveRebase, openPullRequestsForRepo, pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, requireRepo, stashPushAction, undoActive,
+  activeRepo,
+  openPullRequestsForRepo,
+  redoActive,
+  refreshActiveRepo,
+  undoActive,
 } from '../actions';
 import { repoWebLinkFromRemotes } from '../../shared/repoUrl';
-import { relativeTime, shortcutMatches } from '../utils/format';
 import { openRepoWebLink } from '../utils/repoBrowser';
+import { openSponsorLink } from '../utils/sponsor';
 import { Avatar } from './ui';
 import { t } from '../i18n';
 
@@ -21,12 +69,12 @@ export function BrandMark({ size = 18 }: { size?: number }) {
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <defs>
         <linearGradient id="atlasg" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#7cf8e6" /><stop offset="0.55" stopColor="#35c2a1" /><stop offset="1" stopColor="#f0a85a" />
+          <stop stopColor="#a8c4ff" /><stop offset="0.55" stopColor="#5f86ff" /><stop offset="1" stopColor="#fdba74" />
         </linearGradient>
       </defs>
       <path d="M16 2.6 27.6 9.3v13.4L16 29.4 4.4 22.7V9.3L16 2.6Z" fill="url(#atlasg)" fillOpacity="0.18" stroke="url(#atlasg)" strokeWidth="2" />
       <path d="M10.4 22.2 15.1 9.2h1.9l4.7 13h-2.3l-1-3h-4.8l-1 3h-2.2Zm4-4.9h3.3l-1.6-4.8-1.7 4.8Z" fill="url(#atlasg)" />
-      <circle cx="16" cy="7.2" r="1.8" fill="#ffd08a" /><circle cx="25.3" cy="21.7" r="1.5" fill="#f0a85a" /><circle cx="6.7" cy="21.7" r="1.5" fill="#7cf8e6" />
+      <circle cx="16" cy="7.2" r="1.8" fill="#ffd08a" /><circle cx="25.3" cy="21.7" r="1.5" fill="#fdba74" /><circle cx="6.7" cy="21.7" r="1.5" fill="#a8c4ff" />
     </svg>
   );
 }
@@ -68,6 +116,9 @@ export function TitleBar() {
   const undo = a ? s.undoStates[a.repoPath] : undefined;
   const shortcuts = s.prefs.shortcuts ?? {};
   const webLink = a ? repoWebLinkFromRemotes(a.snap.remotes) : null;
+  const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
+  const activeTabPinned = Boolean(activeTab?.pinned) || activeTab?.kind === 'start';
+  const repoTabCount = s.tabs.filter((tab) => tab.kind === 'repo' && !tab.pinned).length;
 
   useEffect(() => {
     if (!open) return;
@@ -118,13 +169,16 @@ export function TitleBar() {
 
   const fileItems: MenuEntry[] = [
     { label: t('New Tab'), shortcut: fmtShortcut(shortcuts['app.newTab'], 'Ctrl+T'), icon: <Plus size={14} />, action: () => s.newTab('start') },
-    { label: t('Close Tab'), shortcut: fmtShortcut(shortcuts['app.closeTab'], 'Ctrl+W'), icon: <X size={14} />, disabled: s.tabs.length <= 1, action: () => s.closeTab(s.activeTabId) },
+    { label: t('Close Tab'), shortcut: fmtShortcut(shortcuts['app.closeTab'], 'Ctrl+W'), icon: <X size={14} />, disabled: !activeTab || activeTabPinned, action: () => s.closeTab(s.activeTabId) },
+    { label: t('Close Repository Tabs'), icon: <X size={14} />, disabled: repoTabCount === 0, action: () => s.closeRepoTabs() },
     { label: t('Reopen Closed Tab'), shortcut: fmtShortcut(shortcuts['app.reopenTab'], 'Ctrl+Shift+T'), icon: <Undo2 size={14} />, disabled: s.closedTabs.length === 0, action: () => s.reopenClosedTab() },
     { sep: true },
     { label: t('Clone Repo…'), shortcut: fmtShortcut(shortcuts['app.cloneRepo'], 'Ctrl+N'), icon: <Copy size={14} />, action: () => s.openCustomModal('clone') },
     { label: t('Init Repo…'), shortcut: fmtShortcut(shortcuts['app.initRepo'], 'Ctrl+I'), icon: <FilePlus2 size={14} />, action: () => s.openCustomModal('init') },
+    { label: t('Import Repositories from Folder…'), icon: <FolderSearch size={14} />, action: () => s.openCustomModal('folder-import') },
     { label: t('Open Repo…'), shortcut: fmtShortcut(shortcuts['app.openRepo'], 'Ctrl+O'), icon: <FolderOpen size={14} />, action: () => s.openRepoDialog() },
     { label: t('Open Repo Management'), shortcut: fmtShortcut(shortcuts['view.repoManagement'], 'Ctrl+Alt+O'), icon: <FolderGit2 size={14} />, action: () => s.newTab('repo-management') },
+    { label: t('Open Repo Groups'), icon: <Layers size={14} />, action: () => s.newTab('repo-groups') },
     { label: t('Open Repo in External Editor'), shortcut: 'Ctrl+Shift+E', icon: <ExternalLink size={14} />, disabled: !a, action: async () => { if (!a) return; try { await window.atlas.git.invoke(a.repoPath, 'openInExternal', { tool: 'editor', path: a.repoPath, file: '.' }); } catch (err) { s.toast('error', 'External editor unavailable', (err as { message?: string }).message ?? String(err)); } } },
     { label: webLink ? `${t('Open Repository in Browser')} (${webLink.provider ?? webLink.host})` : t('Open Repository in Browser'), icon: <ExternalLink size={14} />, disabled: !a, action: () => void openRepoWebLink(webLink, a?.snap.name) },
     { sep: true },
@@ -162,6 +216,9 @@ export function TitleBar() {
     { label: t('All Pull Requests'), icon: <GitPullRequest size={14} />, action: () => s.newTab('pull-requests', { title: 'All Pull Requests', data: { scoped: false } }) },
     { label: t('Issues'), icon: <CircleDot size={14} />, action: () => s.newTab('issues') },
     { label: t('Repositories & Groups'), icon: <FolderGit2 size={14} />, action: () => s.newTab('repo-management') },
+    { label: t('GitHub Remote Repositories'), icon: <Cloud size={14} />, action: () => s.newTab('remote-repo') },
+    { label: t('GitHub Hub (Notifications, Orgs, Gists)'), icon: <Users size={14} />, action: () => s.newTab('github-hub') },
+    { label: t('Repo Groups'), icon: <Layers size={14} />, action: () => s.newTab('repo-groups') },
     { label: t('Team & Organization'), icon: <Users size={14} />, action: () => s.newTab('team') },
     { label: t('Agent Tideboard'), icon: <Boxes size={14} />, disabled: !a, action: () => { s.setLeftMode('agents'); s.updateLayout({ leftCollapsed: false }); } },
     { sep: true },
@@ -170,6 +227,8 @@ export function TitleBar() {
   ];
 
   const helpItems: MenuEntry[] = [
+    { label: t('Sponsor AtlasGit…'), icon: <Heart size={14} />, action: () => openSponsorLink((message) => s.toast('error', 'Could not open GitHub Sponsors', message)) },
+    { sep: true },
     { label: t('Check for Updates…'), icon: <RefreshCw size={14} />, action: () => useApp.getState().checkForUpdates({ manual: true }) },
     { sep: true },
     { label: t('Shortcut reference'), icon: <Command size={14} />, action: () => s.setPreferencesOpen(true, 'Shortcuts') },
@@ -202,6 +261,14 @@ export function TitleBar() {
           </div>
         ))}
       </div>
+      <div className="titlebar-spacer" />
+      <button
+        className="titlebar-sponsor"
+        onClick={() => openSponsorLink((message) => s.toast('error', 'Could not open GitHub Sponsors', message))}
+        title="AtlasGit is free and open source — sponsor its maintenance on GitHub"
+      >
+        <Heart size={13} /> <span>Sponsor</span>
+      </button>
     </div>
   );
 }
@@ -212,6 +279,9 @@ function tabIcon(kind: string): ReactNode {
     case 'radar': return <Radar size={15} />;
     case 'repo': return <GitBranch size={15} />;
     case 'repo-management': return <FolderGit2 size={15} />;
+    case 'repo-groups': return <Layers size={15} />;
+    case 'remote-repo': return <Cloud size={15} />;
+    case 'github-hub': return <Users size={15} />;
     case 'pull-requests': return <GitPullRequest size={15} />;
     case 'issues': return <CircleDot size={15} />;
     case 'team': return <Users size={15} />;
@@ -225,10 +295,20 @@ export function TabBar() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const active = s.tabs.find((t) => t.id === s.activeTabId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [scrollState, setScrollState] = useState({ left: false, right: false });
   const profile = s.profiles.find((p) => p.id === s.activeProfileId);
   const errorLogs = s.logs.filter((l) => l.level === 'error').length;
   const profileRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const repoTabCount = s.tabs.filter((t) => t.kind === 'repo' && !t.pinned).length;
+  const filteredTabs = s.tabs.filter((t) => {
+    const q = menuQuery.trim().toLowerCase();
+    if (!q) return true;
+    return `${t.title ?? ''} ${t.kind} ${t.repoPath ?? ''}`.toLowerCase().includes(q);
+  });
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -236,6 +316,41 @@ export function TabBar() {
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [profileOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent): void => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
+  }, [menuOpen]);
+
+  const updateScroll = (): void => {
+    const el = tabsRef.current;
+    if (!el) { setScrollState({ left: false, right: false }); return; }
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setScrollState((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  };
+
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (el) {
+      const activeEl = el.querySelector('.tab.active') as HTMLElement | null;
+      if (activeEl) {
+        const tabRect = activeEl.getBoundingClientRect();
+        const stripRect = el.getBoundingClientRect();
+        if (tabRect.left < stripRect.left + 4) el.scrollLeft -= (stripRect.left + 4 - tabRect.left) + 8;
+        else if (tabRect.right > stripRect.right - 4) el.scrollLeft += (tabRect.right - stripRect.right) + 8;
+      }
+    }
+    updateScroll();
+    const onResize = (): void => updateScroll();
+    window.addEventListener('resize', onResize);
+    const timer = window.setTimeout(updateScroll, 80);
+    return () => { window.removeEventListener('resize', onResize); window.clearTimeout(timer); };
+  }, [s.tabs, s.activeTabId]);
 
   const switchProfile = async (id: string): Promise<void> => {
     setProfileOpen(false);
@@ -248,55 +363,143 @@ export function TabBar() {
     }
   };
 
+  const scrollTabs = (delta: number): void => {
+    tabsRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   return (
     <div className="tabbar">
-      <div className="tabbar-tabs">
-        {s.tabs.map((tab) => (
-          <div
-            key={tab.id}
-            className={`tab ${tab.id === s.activeTabId ? 'active' : ''} ${overId === tab.id && dragId !== tab.id ? 'drag-over' : ''}`}
-            onClick={() => s.activateTab(tab.id)}
-            onDoubleClick={() => { if (tab.kind === 'repo' && tab.repoPath) void s.openRepo(tab.repoPath); }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              s.showContext(e.clientX, e.clientY, [
-                { label: t('Close Tab'), shortcut: 'Ctrl+W', onClick: () => s.closeTab(tab.id), disabled: s.tabs.length <= 1 },
-                { label: 'Close Other Tabs', disabled: s.tabs.length <= 1, onClick: () => { for (const t of s.tabs.filter((x) => x.id !== tab.id)) s.closeTab(t.id); s.activateTab(tab.id); } },
-                { separator: true },
-                ...(tab.kind === 'repo' && tab.repoPath ? [
-                  (() => {
-                    const tabSnap = s.repoStates[tab.repoPath!];
-                    const tabWebLink = repoWebLinkFromRemotes(tabSnap?.remotes);
-                    return { label: tabWebLink ? `Open on ${tabWebLink.provider ?? tabWebLink.host} in Browser` : 'Open Repository in Browser', icon: <ExternalLink size={13} />, onClick: () => void openRepoWebLink(tabWebLink, tabSnap?.name ?? tab.title) };
-                  })(),
-                  { label: 'Show in File Manager', onClick: () => { void window.atlas.app.openPath(tab.repoPath!); } },
-                  { label: 'Copy Repository Path', onClick: () => { void window.atlas.app.clipboardWrite(tab.repoPath!); s.toast('success', 'Copied repository path'); } },
-                  { label: 'Repository Settings…', onClick: () => s.setPreferencesOpen(true, 'Profiles') },
-                ] : []),
-              ]);
-            }}
-            draggable
-            onDragStart={() => setDragId(tab.id)}
-            onDragOver={(e) => { e.preventDefault(); setOverId(tab.id); }}
-            onDrop={(e) => { e.preventDefault(); if (dragId) s.reorderTabs(dragId, tab.id); setDragId(null); setOverId(null); }}
-            onDragEnd={() => { setDragId(null); setOverId(null); }}
-            title={tab.kind === 'repo' && tab.repoPath ? tab.repoPath : tab.title}
-          >
-            <span className="tab-icon">{tabIcon(tab.kind)}</span>
-            <span className="tab-title">{tab.title ?? tab.kind}</span>
-            {tab.kind === 'repo' && tab.repoPath && (() => {
-              const snap = s.repoStates[tab.repoPath];
-              const op = snap?.operation.kind;
-              const changed = snap?.files.length ?? 0;
-              if (!op && changed === 0) return null;
-              return <span className={`tab-indicator ${op ? 'op' : 'dirty'}`} title={op ? `${op} in progress` : `${changed} uncommitted change${changed === 1 ? '' : 's'}`} />;
-            })()}
-            <button className="tab-close" title="Close tab" onClick={(e) => { e.stopPropagation(); s.closeTab(tab.id); }}><X size={13} /></button>
-          </div>
-        ))}
-        <button className="tab-add" title="New tab (Ctrl+T)" onClick={() => s.newTab('start')}><Plus size={16} /></button>
+      <div className="tabbar-tabs-wrap">
+        {scrollState.left && (
+          <button className="tab-scroll-btn left" title="Scroll tabs left" onClick={() => scrollTabs(-260)}><ChevronLeft size={14} /></button>
+        )}
+        <div
+          className="tabbar-tabs"
+          ref={tabsRef}
+          onScroll={updateScroll}
+          onWheel={(e) => {
+            const el = tabsRef.current;
+            if (!el || el.scrollWidth <= el.clientWidth) return;
+            const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+            if (delta) el.scrollLeft += delta;
+          }}
+        >
+          {s.tabs.map((tab) => {
+            const pinned = Boolean(tab.pinned) || tab.kind === 'start';
+            const closeableOthers = s.tabs.filter((x) => x.id !== tab.id && !x.pinned && x.kind !== 'start');
+            return (
+              <div
+                key={tab.id}
+                className={`tab ${tab.id === s.activeTabId ? 'active' : ''} ${pinned ? 'pinned' : ''} ${overId === tab.id && dragId !== tab.id ? 'drag-over' : ''}`}
+                onClick={() => s.activateTab(tab.id)}
+                onDoubleClick={() => { if (tab.kind === 'repo' && tab.repoPath) void s.openRepo(tab.repoPath); }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (pinned) {
+                    const pinPref = tab.kind === 'repo-management' ? { pinRepositoriesPage: false } : tab.kind === 'repo-groups' ? { pinRepoGroupsPage: false } : null;
+                    s.showContext(e.clientX, e.clientY, [
+                      { label: tab.kind === 'start' ? 'Start page is always pinned first' : 'Pinned page — manage pins on the Start page', disabled: true },
+                      ...(pinPref ? [{ label: 'Unpin and close this page', icon: <X size={13} />, onClick: () => { void s.setPrefs(pinPref); } }] : []),
+                    ]);
+                    return;
+                  }
+                  s.showContext(e.clientX, e.clientY, [
+                    { label: t('Close Tab'), shortcut: 'Ctrl+W', onClick: () => s.closeTab(tab.id) },
+                    { label: 'Close Other Tabs', disabled: closeableOthers.length === 0, onClick: () => { for (const other of closeableOthers) s.closeTab(other.id); s.activateTab(tab.id); } },
+                    ...(repoTabCount > 0 ? [{ label: 'Close All Repository Tabs', onClick: () => s.closeRepoTabs() }] : []),
+                    { separator: true },
+                    ...(tab.kind === 'repo' && tab.repoPath ? [
+                      (() => {
+                        const tabSnap = s.repoStates[tab.repoPath!];
+                        const tabWebLink = repoWebLinkFromRemotes(tabSnap?.remotes);
+                        return { label: tabWebLink ? `Open on ${tabWebLink.provider ?? tabWebLink.host} in Browser` : 'Open Repository in Browser', icon: <ExternalLink size={13} />, onClick: () => void openRepoWebLink(tabWebLink, tabSnap?.name ?? tab.title) };
+                      })(),
+                      { label: 'Show in File Manager', onClick: () => { void window.atlas.app.openPath(tab.repoPath!); } },
+                      { label: 'Copy Repository Path', onClick: () => { void window.atlas.app.clipboardWrite(tab.repoPath!); s.toast('success', 'Copied repository path'); } },
+                      { label: 'Repository Settings…', onClick: () => s.setPreferencesOpen(true, 'Profiles') },
+                    ] : []),
+                  ]);
+                }}
+                draggable={!pinned}
+                onDragStart={() => { if (!pinned) setDragId(tab.id); }}
+                onDragOver={(e) => { if (!pinned && dragId) { e.preventDefault(); setOverId(tab.id); } }}
+                onDrop={(e) => { e.preventDefault(); if (dragId && !pinned) s.reorderTabs(dragId, tab.id); setDragId(null); setOverId(null); }}
+                onDragEnd={() => { setDragId(null); setOverId(null); }}
+                title={tab.kind === 'repo' && tab.repoPath ? tab.repoPath : tab.title}
+              >
+                <span className="tab-icon">{tabIcon(tab.kind)}</span>
+                <span className="tab-title">{tab.title ?? tab.kind}</span>
+                {tab.kind === 'repo' && tab.repoPath && (() => {
+                  const snap = s.repoStates[tab.repoPath];
+                  const op = snap?.operation.kind;
+                  const changed = snap?.files.length ?? 0;
+                  if (!op && changed === 0) return null;
+                  return <span className={`tab-indicator ${op ? 'op' : 'dirty'}`} title={op ? `${op} in progress` : `${changed} uncommitted change${changed === 1 ? '' : 's'}`} />;
+                })()}
+                {pinned
+                  ? <span className="tab-pin" title={tab.kind === 'start' ? 'Start page — always pinned first' : 'Pinned page — untick it on the Start page to close'}><Pin size={12} /></span>
+                  : <button className="tab-close" title="Close tab" onClick={(e) => { e.stopPropagation(); s.closeTab(tab.id); }}><X size={13} /></button>}
+              </div>
+            );
+          })}
+          <button className="tab-add" title="New tab (Ctrl+T)" onClick={() => s.newTab('start')}><Plus size={16} /></button>
+        </div>
+        {scrollState.right && (
+          <button className="tab-scroll-btn right" title="Scroll tabs right" onClick={() => scrollTabs(260)}><ChevronRight size={14} /></button>
+        )}
       </div>
       <div className="tabbar-right">
+        <div className="dropdown-inline" ref={menuRef}>
+          <button
+            className={`icon-btn ${menuOpen ? 'active' : ''}`}
+            title="All open tabs — jump to or close tabs"
+            onClick={() => { setMenuQuery(''); setMenuOpen((v) => !v); }}
+          >
+            <List size={16} />
+            <span className="tab-count-badge">{s.tabs.length}</span>
+          </button>
+          {menuOpen && (
+            <div className="dropdown-panel right u-top-calc-100pct-4 tab-switcher-panel">
+              <div className="dropdown-title">Open tabs ({s.tabs.length})</div>
+              <div className="commit-search tab-switcher-search">
+                <Search size={12} color="var(--text-4)" />
+                <input autoFocus value={menuQuery} onChange={(e) => setMenuQuery(e.target.value)} placeholder="Filter tabs by name or path…" />
+              </div>
+              <div className="tab-switcher-list">
+                {filteredTabs.map((tab) => {
+                  const pinned = Boolean(tab.pinned) || tab.kind === 'start';
+                  const isRepo = tab.kind === 'repo';
+                  return (
+                    <div key={tab.id} className={`tab-switcher-row ${tab.id === s.activeTabId ? 'active' : ''}`}>
+                      <button className="tsr-main" onClick={() => { s.activateTab(tab.id); setMenuOpen(false); }} title={isRepo && tab.repoPath ? tab.repoPath : tab.title}>
+                        <span className="tsr-icon">{tabIcon(tab.kind)}</span>
+                        <span className="tsr-text">
+                          <span className="tsr-title">{tab.title ?? tab.kind}</span>
+                          {isRepo && tab.repoPath && <span className="tsr-sub">{tab.repoPath}</span>}
+                        </span>
+                        {pinned && <Pin size={11} className="tsr-pin" />}
+                      </button>
+                      {!pinned && <button className="icon-btn xs" title="Close tab" onClick={() => s.closeTab(tab.id)}><X size={12} /></button>}
+                    </div>
+                  );
+                })}
+                {filteredTabs.length === 0 && <div className="field-hint u-p-10">No tabs match “{menuQuery}”.</div>}
+              </div>
+              {repoTabCount > 0 && (
+                <>
+                  <div className="menu-sep" />
+                  <button className="dropdown-row" onClick={() => { s.closeRepoTabs(); setMenuOpen(false); }}>
+                    <X size={13} />
+                    <span className="dr-main">
+                      <span className="dr-title">Close all repository tabs ({repoTabCount})</span>
+                      <span className="dr-sub">Start and pinned pages stay open</span>
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
         <button className="icon-btn" title={t('Logs & Support')} onClick={() => s.setPreferencesOpen(true, 'Logs & Support')}>
           <Bell size={17} />{errorLogs > 0 && <span className="icon-badge-dot" />}
         </button>
@@ -367,7 +570,7 @@ export function StatusBar() {
       )}
       {s.prefs.showRadarStatus !== false && (
         <button className="sb-item sb-btn" title="Open Radar - summary of local work in progress across known repositories" onClick={() => s.newTab('radar')}>
-          <Radar size={13} /> Radar{s.knownRepos.length > 0 ? ` · ${s.knownRepos.filter((r) => r.dirty).length} WIP` : ''}
+          <Radar size={13} /> Radar{s.knownRepos.some((r) => r.dirty) ? ` · ${s.knownRepos.filter((r) => r.dirty).length} WIP` : ''}
         </button>
       )}
       {a && (
@@ -384,7 +587,7 @@ export function StatusBar() {
       <button className={`sb-btn ${!s.rightCollapsed ? 'active' : ''}`} title="Toggle right panel" onClick={() => s.updateLayout({ rightCollapsed: !s.rightCollapsed })}><PanelRight size={13} /></button>
       <button className={`sb-btn ${s.terminalOpen ? 'active' : ''}`} title="Toggle terminal panel" onClick={() => s.setTerminal(!s.terminalOpen)}><PanelBottom size={13} /></button>
       <div className="dropdown-inline" ref={zoomRef}>
-        <button className="sb-btn" title="Zoom level" onClick={() => setZoomOpen((v) => !v)}><Search size={12} /> {s.zoom}%</button>
+        <button className="sb-btn" title="Zoom level" onClick={() => setZoomOpen((v) => !v)}><ZoomIn size={13} /> {s.zoom}%</button>
         {zoomOpen && (
           <div className="dropdown-panel right u-bottom-calc-100pct-6 u-top-auto u-min-w-110 u-max-h-320">
             {zoomLevels.map((z) => (
@@ -393,9 +596,8 @@ export function StatusBar() {
           </div>
         )}
       </div>
-      <button className="sb-btn accent-text" onClick={() => s.setPreferencesOpen(true, 'About')} title={t('About AtlasGit')}><CircleHelp size={13} /> {t('Support')}</button>
-      <span className="sb-badge"><BrandMark size={11} /> {t('OPEN SOURCE')}</span>
-      <span className="dim">v{s.bootInfo?.appVersion ?? '1.17.0'}</span>
+      <button className="sb-btn" onClick={() => s.setPreferencesOpen(true, 'About')} title={t('About AtlasGit')}><CircleHelp size={13} /> {t('Support')}</button>
+      <span className="sb-version">v{s.bootInfo?.appVersion ?? '2.0.0'}</span>
     </div>
   );
 }

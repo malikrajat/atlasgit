@@ -1,5 +1,8 @@
 use crate::git::engine::GitEngine;
-use crate::services::{agents::AgentService, ai::AiService, gc::GcService, logger::Logger, providers::ProviderService, team::TeamService, updater::UpdaterService, vault::Vault};
+use crate::services::{
+    agents::AgentService, ai::AiService, gc::GcService, logger::Logger, providers::ProviderService,
+    team::TeamService, updater::UpdaterService, vault::Vault,
+};
 use crate::store::Store;
 use std::sync::{Arc, Mutex};
 use tauri::AppHandle;

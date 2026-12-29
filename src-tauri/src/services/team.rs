@@ -1,8 +1,6 @@
-use crate::services::ai::make_hint;
 use crate::services::logger::Logger;
 use crate::services::vault::Vault;
 use crate::store::Store;
-use base64::Engine;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,7 +18,12 @@ struct HttpResponse {
     body: Value,
 }
 
-fn http_request(method: &str, url: &str, headers: &[(String, String)], body: Option<&Value>) -> Result<HttpResponse, String> {
+fn http_request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&Value>,
+) -> Result<HttpResponse, String> {
     let mut req = ureq::request(method, url).timeout(Duration::from_secs(30));
     for (k, v) in headers {
         req = req.set(k, v);
@@ -44,7 +47,8 @@ fn http_request(method: &str, url: &str, headers: &[(String, String)], body: Opt
     let body = if text.is_empty() {
         json!({})
     } else {
-        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "message": text.chars().take(300).collect::<String>() }))
+        serde_json::from_str::<Value>(&text)
+            .unwrap_or_else(|_| json!({ "message": text.chars().take(300).collect::<String>() }))
     };
     Ok(HttpResponse { status, body })
 }
@@ -53,59 +57,7 @@ fn http_request(method: &str, url: &str, headers: &[(String, String)], body: Opt
 /// hosts (local development); remote servers must use HTTPS so bearer tokens are
 /// never sent unencrypted. Embedded credentials are rejected.
 pub fn validate_server_url(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(String::new());
-    }
-    if trimmed.len() > 2048 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '\\')) {
-        return Err("Team server URL contains invalid characters.".into());
-    }
-    let lower = trimmed.to_lowercase();
-    let (scheme, rest) = if let Some(r) = lower.strip_prefix("https://") {
-        ("https", &trimmed[trimmed.len() - r.len()..])
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        ("http", &trimmed[trimmed.len() - r.len()..])
-    } else {
-        return Err("Team server URL must start with https:// (http:// is only allowed for localhost).".into());
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() {
-        return Err("Team server URL is missing a host.".into());
-    }
-    if authority.contains('@') {
-        return Err("Team server URL must not contain embedded credentials. Use the sign-in form instead.".into());
-    }
-    let host_no_port = if authority.starts_with('[') {
-        authority.split(']').next().unwrap_or("").trim_start_matches('[').to_lowercase()
-    } else {
-        authority.split(':').next().unwrap_or("").to_lowercase()
-    };
-    let loopback = host_no_port == "localhost" || host_no_port == "127.0.0.1" || host_no_port == "::1"
-        || host_no_port.starts_with("127.");
-    if scheme == "http" && !loopback {
-        return Err("Team server URL must use HTTPS. Plain http:// is only allowed for localhost development servers.".into());
-    }
-    if host_no_port.is_empty() {
-        return Err("Team server URL is missing a host.".into());
-    }
-    Ok(trim_slash(trimmed))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_server_url;
-
-    #[test]
-    fn server_url_validation_requires_https_except_loopback() {
-        assert_eq!(validate_server_url("https://team.example.com/").unwrap(), "https://team.example.com");
-        assert_eq!(validate_server_url("http://127.0.0.1:4620").unwrap(), "http://127.0.0.1:4620");
-        assert_eq!(validate_server_url("http://localhost:4620/").unwrap(), "http://localhost:4620");
-        assert_eq!(validate_server_url("").unwrap(), "");
-        assert!(validate_server_url("http://team.example.com").is_err());
-        assert!(validate_server_url("ftp://team.example.com").is_err());
-        assert!(validate_server_url("https://user:pass@team.example.com").is_err());
-        assert!(validate_server_url("https://team.example.com/a\nb").is_err());
-    }
+    crate::services::net::validate_team_server_url(raw)
 }
 
 fn open_external_url(url: &str) {
@@ -124,7 +76,12 @@ pub struct TeamService {
 impl TeamService {
     pub fn new(store: Arc<Mutex<Store>>, logger: Arc<Logger>) -> Self {
         let vault = Vault::new(store.clone());
-        TeamService { store, vault, logger, cached: Mutex::new(None) }
+        TeamService {
+            store,
+            vault,
+            logger,
+            cached: Mutex::new(None),
+        }
     }
 
     fn active_profile(&self) -> String {
@@ -135,10 +92,6 @@ impl TeamService {
     fn token_key(&self) -> String {
         format!("team:token:{}", self.active_profile())
     }
-    fn server_key(&self) -> String {
-        format!("team:serverUrl:{}", self.active_profile())
-    }
-
     fn server_url(&self) -> String {
         let st = self.store.lock().unwrap();
         let pid = st.get_active_profile_id().unwrap_or_default();
@@ -169,7 +122,13 @@ impl TeamService {
         }
     }
 
-    fn request_with_status(&self, method: &str, path: &str, body: Option<&Value>, auth: bool) -> Result<Value, (u16, String)> {
+    fn request_with_status(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        auth: bool,
+    ) -> Result<Value, (u16, String)> {
         let base = self.server_url();
         if base.is_empty() {
             return Err((400, "No team server URL configured. Add your self-hosted atlasgit server in Team settings.".into()));
@@ -189,14 +148,28 @@ impl TeamService {
             Err(e) => return Err((0, format!("Cannot reach team server at {base}: {e}"))),
         };
         if !(200..300).contains(&resp.status) {
-            let msg = resp.body["message"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("{} {}", resp.status, "request failed"));
+            let msg = resp.body["message"]
+                .as_str()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("{} {}", resp.status, "request failed"));
             return Err((resp.status, msg));
         }
-        Ok(if resp.body.is_null() { json!({}) } else { resp.body })
+        Ok(if resp.body.is_null() {
+            json!({})
+        } else {
+            resp.body
+        })
     }
 
-    fn request(&self, method: &str, path: &str, body: Option<&Value>, auth: bool) -> Result<Value, String> {
-        self.request_with_status(method, path, body, auth).map_err(|(_, m)| m)
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        auth: bool,
+    ) -> Result<Value, String> {
+        self.request_with_status(method, path, body, auth)
+            .map_err(|(_, m)| m)
     }
 
     fn configure(&self, server_url: &str) -> Result<Value, String> {
@@ -216,7 +189,11 @@ impl TeamService {
                 let _ = st.save_preferences(&pid, &next_prefs);
             }
         }
-        let status = if next.is_empty() { None } else { Some(json!({ "connected": false, "serverUrl": next })) };
+        let status = if next.is_empty() {
+            None
+        } else {
+            Some(json!({ "connected": false, "serverUrl": next }))
+        };
         *self.cached.lock().unwrap() = status.clone();
         Ok(status.unwrap_or_else(|| json!({ "connected": false, "serverUrl": "" })))
     }
@@ -292,9 +269,24 @@ impl TeamService {
                 if let Some(u) = args["serverUrl"].as_str().filter(|s| !s.trim().is_empty()) {
                     self.configure(u)?;
                 }
-                let res = self.request("POST", "/api/auth/login", Some(&json!({ "email": args["email"], "password": args["password"] })), false)?;
-                let st = self.store_session(res["token"].as_str().unwrap_or(""), &res["user"], &res["org"]);
-                self.logger.info("team", &format!("Signed in to team server as {}", st["user"]["email"].as_str().unwrap_or("")));
+                let res = self.request(
+                    "POST",
+                    "/api/auth/login",
+                    Some(&json!({ "email": args["email"], "password": args["password"] })),
+                    false,
+                )?;
+                let st = self.store_session(
+                    res["token"].as_str().unwrap_or(""),
+                    &res["user"],
+                    &res["org"],
+                );
+                self.logger.info(
+                    "team",
+                    &format!(
+                        "Signed in to team server as {}",
+                        st["user"]["email"].as_str().unwrap_or("")
+                    ),
+                );
                 Ok(st)
             }
             "register" => {
@@ -302,8 +294,18 @@ impl TeamService {
                     self.configure(u)?;
                 }
                 let res = self.request("POST", "/api/auth/register", Some(&json!({ "email": args["email"], "password": args["password"], "name": args["name"], "orgName": args["orgName"] })), false)?;
-                let st = self.store_session(res["token"].as_str().unwrap_or(""), &res["user"], &res["org"]);
-                self.logger.info("team", &format!("Registered team server organization {}", st["org"]["name"].as_str().unwrap_or("")));
+                let st = self.store_session(
+                    res["token"].as_str().unwrap_or(""),
+                    &res["user"],
+                    &res["org"],
+                );
+                self.logger.info(
+                    "team",
+                    &format!(
+                        "Registered team server organization {}",
+                        st["org"]["name"].as_str().unwrap_or("")
+                    ),
+                );
                 Ok(st)
             }
             "logout" => {
@@ -321,24 +323,57 @@ impl TeamService {
                 if let Some(t) = args.get("teamIds") {
                     body["teamIds"] = t.clone();
                 }
-                self.request("PATCH", &format!("/api/members/{}", enc(member_id)), Some(&body), true)
+                self.request(
+                    "PATCH",
+                    &format!("/api/members/{}", enc(member_id)),
+                    Some(&body),
+                    true,
+                )
             }
             "removeMember" => {
-                self.request("DELETE", &format!("/api/members/{}", enc(args["memberId"].as_str().unwrap_or(""))), None, true)?;
+                self.request(
+                    "DELETE",
+                    &format!(
+                        "/api/members/{}",
+                        enc(args["memberId"].as_str().unwrap_or(""))
+                    ),
+                    None,
+                    true,
+                )?;
                 Ok(Value::Null)
             }
             "listTeams" => self.request("GET", "/api/teams", None, true),
             "createTeam" => self.request("POST", "/api/teams", Some(args), true),
-            "updateTeam" => self.request("PATCH", &format!("/api/teams/{}", enc(args["teamId"].as_str().unwrap_or(""))), Some(args), true),
+            "updateTeam" => self.request(
+                "PATCH",
+                &format!("/api/teams/{}", enc(args["teamId"].as_str().unwrap_or(""))),
+                Some(args),
+                true,
+            ),
             "deleteTeam" => {
-                self.request("DELETE", &format!("/api/teams/{}", enc(args["teamId"].as_str().unwrap_or(""))), None, true)?;
+                self.request(
+                    "DELETE",
+                    &format!("/api/teams/{}", enc(args["teamId"].as_str().unwrap_or(""))),
+                    None,
+                    true,
+                )?;
                 Ok(Value::Null)
             }
             "listSharedWorkspaces" => self.request("GET", "/api/workspaces", None, true),
             "createSharedWorkspace" => self.request("POST", "/api/workspaces", Some(args), true),
-            "updateSharedWorkspace" => self.request("PATCH", &format!("/api/workspaces/{}", enc(args["id"].as_str().unwrap_or(""))), Some(args), true),
+            "updateSharedWorkspace" => self.request(
+                "PATCH",
+                &format!("/api/workspaces/{}", enc(args["id"].as_str().unwrap_or(""))),
+                Some(args),
+                true,
+            ),
             "deleteSharedWorkspace" => {
-                self.request("DELETE", &format!("/api/workspaces/{}", enc(args["id"].as_str().unwrap_or(""))), None, true)?;
+                self.request(
+                    "DELETE",
+                    &format!("/api/workspaces/{}", enc(args["id"].as_str().unwrap_or(""))),
+                    None,
+                    true,
+                )?;
                 Ok(Value::Null)
             }
             "publishActivity" => {
@@ -352,16 +387,43 @@ impl TeamService {
                 let activity = self.request("GET", "/api/activity", None, true)?;
                 let me = {
                     let cached = self.cached.lock().unwrap();
-                    cached.as_ref().and_then(|c| c["user"]["id"].as_str().map(|s| s.to_string()))
-                }.unwrap_or_else(|| self.status(false)["user"]["id"].as_str().unwrap_or("").to_string());
-                let files: std::collections::HashSet<String> = args["modifiedFiles"].as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+                    cached
+                        .as_ref()
+                        .and_then(|c| c["user"]["id"].as_str().map(|s| s.to_string()))
+                }
+                .unwrap_or_else(|| {
+                    self.status(false)["user"]["id"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string()
+                });
+                let files: std::collections::HashSet<String> = args["modifiedFiles"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|f| f.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let branch = args["branch"].as_str().unwrap_or("");
                 let mut overlaps: Vec<Value> = Vec::new();
                 if let Some(list) = activity.as_array() {
                     for a in list {
-                        if a["userId"].as_str() == Some(me.as_str()) { continue; }
-                        let overlap_files: Vec<String> = a["modifiedFiles"].as_array().map(|arr| arr.iter().filter_map(|f| f.as_str()).filter(|f| files.contains(*f)).map(|s| s.to_string()).collect()).unwrap_or_default();
-                        let same_branch = !branch.is_empty() && a["branch"].as_str() == Some(branch);
+                        if a["userId"].as_str() == Some(me.as_str()) {
+                            continue;
+                        }
+                        let overlap_files: Vec<String> = a["modifiedFiles"]
+                            .as_array()
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|f| f.as_str())
+                                    .filter(|f| files.contains(*f))
+                                    .map(|s| s.to_string())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let same_branch =
+                            !branch.is_empty() && a["branch"].as_str() == Some(branch);
                         if !overlap_files.is_empty() || same_branch {
                             overlaps.push(json!({ "activity": a, "overlapFiles": overlap_files, "sameBranch": same_branch }));
                         }
@@ -377,7 +439,12 @@ impl TeamService {
                 if self.token().is_none() {
                     return Err("Not signed in to the team server.".into());
                 }
-                self.request("POST", "/api/radar", Some(&json!({ "item": args["item"] })), true)
+                self.request(
+                    "POST",
+                    "/api/radar",
+                    Some(&json!({ "item": args["item"] })),
+                    true,
+                )
             }
             "getPolicies" => {
                 let policy = self.request("GET", "/api/policies", None, true)?;
@@ -397,10 +464,20 @@ impl TeamService {
             }
             "auditLogs" => {
                 let mut q: Vec<String> = Vec::new();
-                if let Some(v) = args["limit"].as_i64() { q.push(format!("limit={v}")); }
-                if let Some(v) = args["offset"].as_i64() { q.push(format!("offset={v}")); }
-                if let Some(v) = args["action"].as_str().filter(|s| !s.is_empty()) { q.push(format!("action={}", enc(v))); }
-                let path = if q.is_empty() { "/api/audit".to_string() } else { format!("/api/audit?{}", q.join("&")) };
+                if let Some(v) = args["limit"].as_i64() {
+                    q.push(format!("limit={v}"));
+                }
+                if let Some(v) = args["offset"].as_i64() {
+                    q.push(format!("offset={v}"));
+                }
+                if let Some(v) = args["action"].as_str().filter(|s| !s.is_empty()) {
+                    q.push(format!("action={}", enc(v)));
+                }
+                let path = if q.is_empty() {
+                    "/api/audit".to_string()
+                } else {
+                    format!("/api/audit?{}", q.join("&"))
+                };
                 self.request("GET", &path, None, true)
             }
             "analytics" => self.request("GET", "/api/analytics", None, true),
@@ -414,7 +491,12 @@ impl TeamService {
                 }
             }
             "deleteDirectoryEntry" => {
-                self.request("DELETE", &format!("/api/directory/{}", enc(args["id"].as_str().unwrap_or(""))), None, true)?;
+                self.request(
+                    "DELETE",
+                    &format!("/api/directory/{}", enc(args["id"].as_str().unwrap_or(""))),
+                    None,
+                    true,
+                )?;
                 Ok(Value::Null)
             }
             "ssoConfig" => self.request("GET", "/api/sso-config", None, true),
@@ -430,22 +512,43 @@ impl TeamService {
             }
             "ssoStart" => {
                 let base = self.server_url();
-                let protocol = if args["protocol"].as_str() == Some("saml") { "saml" } else { "oidc" };
+                let protocol = if args["protocol"].as_str() == Some("saml") {
+                    "saml"
+                } else {
+                    "oidc"
+                };
                 let org_id = args["orgId"].as_str().unwrap_or("");
-                let res = self.request("POST", &format!("/api/sso/{protocol}/{}/start", enc(org_id)), Some(&json!({})), false)?;
+                let res = self.request(
+                    "POST",
+                    &format!("/api/sso/{protocol}/{}/start", enc(org_id)),
+                    Some(&json!({})),
+                    false,
+                )?;
                 if let Some(url) = res["authorizeUrl"].as_str() {
                     open_external_url(url);
                 }
-                self.logger.info("team", &format!("Started {} SSO against {base}", protocol.to_uppercase()));
+                self.logger.info(
+                    "team",
+                    &format!("Started {} SSO against {base}", protocol.to_uppercase()),
+                );
                 Ok(res)
             }
             "ssoPoll" => {
                 let poll_token = args["pollToken"].as_str().unwrap_or("");
-                let res = self.request("GET", &format!("/api/sso/poll/{}", enc(poll_token)), None, false)?;
+                let res = self.request(
+                    "GET",
+                    &format!("/api/sso/poll/{}", enc(poll_token)),
+                    None,
+                    false,
+                )?;
                 if res["status"].as_str() == Some("complete") {
-                    if let (Some(token), Some(user), Some(org)) = (res["token"].as_str(), res.get("user"), res.get("org")) {
+                    if let (Some(token), Some(user), Some(org)) =
+                        (res["token"].as_str(), res.get("user"), res.get("org"))
+                    {
                         let stored = self.store_session(token, user, org);
-                        return Ok(json!({ "status": "complete", "token": "stored", "user": stored["user"], "org": stored["org"] }));
+                        return Ok(
+                            json!({ "status": "complete", "token": "stored", "user": stored["user"], "org": stored["org"] }),
+                        );
                     }
                 }
                 Ok(res)
@@ -455,11 +558,28 @@ impl TeamService {
     }
 }
 
-// Keep base64 import used in future signed uploads without a warning.
-pub fn _b64(data: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(data)
-}
+#[cfg(test)]
+mod tests {
+    use super::validate_server_url;
 
-pub fn _hint_guard(s: &str) -> String {
-    make_hint(s)
+    #[test]
+    fn server_url_validation_requires_https_except_loopback() {
+        assert_eq!(
+            validate_server_url("https://team.example.com/").unwrap(),
+            "https://team.example.com"
+        );
+        assert_eq!(
+            validate_server_url("http://127.0.0.1:4620").unwrap(),
+            "http://127.0.0.1:4620"
+        );
+        assert_eq!(
+            validate_server_url("http://localhost:4620/").unwrap(),
+            "http://localhost:4620"
+        );
+        assert_eq!(validate_server_url("").unwrap(), "");
+        assert!(validate_server_url("http://team.example.com").is_err());
+        assert!(validate_server_url("ftp://team.example.com").is_err());
+        assert!(validate_server_url("https://user:pass@team.example.com").is_err());
+        assert!(validate_server_url("https://team.example.com/a\nb").is_err());
+    }
 }

@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import { SAML } from '@node-saml/node-saml';
 import { ServerDb, newId, parseJson } from './db';
@@ -52,11 +53,20 @@ function emailValid(email: string): boolean {
 
 function validHttpUrl(raw: string): boolean {
   try {
-    const u = new URL(raw);
-    if (u.protocol === 'https:') return true;
-    if (u.protocol !== 'http:') return false;
-    const h = u.hostname.toLowerCase();
-    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.startsWith('127.');
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 2048) return false;
+    // Reject whitespace/control characters and backslashes before WHATWG URL normalization.
+    if (/[\s\x00-\x1f\x7f\\]/.test(trimmed)) return false;
+    const u = new URL(trimmed);
+    if (u.username || u.password) return false;
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const ip = isIP(h);
+    const loopback = h === 'localhost'
+      || (ip === 4 && h.split('.')[0] === '127')
+      || (ip === 6 && h === '::1');
+    // Remote endpoints must use HTTPS; plain HTTP is accepted only for exact loopback hosts.
+    return u.protocol === 'https:' || loopback;
   } catch {
     return false;
   }

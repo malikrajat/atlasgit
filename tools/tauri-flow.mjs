@@ -43,7 +43,7 @@ await step('stage + commit', async () => {
   await row.locator('button', { hasText: 'Stage File' }).click();
   await page.waitForTimeout(1200);
   await page.locator('.composer-summary').fill('test: commit from rust flow');
-  await page.locator('.composer-actions button', { hasText: 'Commit' }).click();
+  await page.locator('.composer-actions button').filter({ hasText: /^Commit$/ }).first().click();
   await page.waitForSelector('.graph-row:has-text("test: commit from rust flow")', { timeout: 15000 });
 });
 console.log('graph rows after commit', await page.locator('.graph-row').count(), 'subject', await page.locator('.cm-subject').first().innerText().catch(() => 'none'));

@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowLeft, Check, Copy, Edit3, FileCode2, FileText, History, Lock, Save, Search, UserRound, X,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Edit3,
+  FileCode2,
+  History,
+  Lock,
+  Save,
+  Search,
+  X,
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
 import type { BlameLine, FileHistoryEntry, TabView } from '../../shared/types';

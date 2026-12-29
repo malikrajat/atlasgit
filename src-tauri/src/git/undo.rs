@@ -15,28 +15,55 @@ fn editor_env() -> RunOptions {
 pub fn capture_refs(runner: &GitRunner, repo_path: &str) -> Result<Value, GitError> {
     let v = validate_repo(runner, repo_path)?;
     let refs_out = runner
-        .run(&v.path, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags"], &read_env())?
+        .run(
+            &v.path,
+            &[
+                "for-each-ref",
+                "--format=%(refname)%00%(objectname)",
+                "refs/heads",
+                "refs/tags",
+            ],
+            &read_env(),
+        )?
         .stdout;
     let mut branches = serde_json::Map::new();
     let mut tags = serde_json::Map::new();
     for line in refs_out.lines() {
         let line = line.trim_end_matches('\r');
-        if line.trim().is_empty() { continue; }
+        if line.trim().is_empty() {
+            continue;
+        }
         let mut it = line.split('\0');
         let r = it.next().unwrap_or("");
         let sha = it.next().unwrap_or("");
-        if r.is_empty() || sha.is_empty() { continue; }
+        if r.is_empty() || sha.is_empty() {
+            continue;
+        }
         if r.starts_with("refs/heads/") {
             branches.insert(r.to_string(), json!(sha));
         } else if r.starts_with("refs/tags/") {
             tags.insert(r.to_string(), json!(sha));
         }
     }
-    let head_sha = runner.text(&v.path, &["rev-parse", "--verify", "--quiet", "HEAD"], &read_env()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let sym = runner.run(&v.path, &["symbolic-ref", "--quiet", "HEAD"], &read_env()).ok();
+    let head_sha = runner
+        .text(
+            &v.path,
+            &["rev-parse", "--verify", "--quiet", "HEAD"],
+            &read_env(),
+        )
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let sym = runner
+        .run(&v.path, &["symbolic-ref", "--quiet", "HEAD"], &read_env())
+        .ok();
     let head = match sym {
         Some(s) if s.exit_code == 0 && !s.stdout.trim().is_empty() => {
-            let branch = s.stdout.trim().trim_start_matches("refs/heads/").to_string();
+            let branch = s
+                .stdout
+                .trim()
+                .trim_start_matches("refs/heads/")
+                .to_string();
             if head_sha.is_some() {
                 json!({ "type": "branch", "branch": branch })
             } else {
@@ -58,36 +85,75 @@ pub fn capture_refs(runner: &GitRunner, repo_path: &str) -> Result<Value, GitErr
     Ok(out)
 }
 
-fn restore_ref_if_different(runner: &GitRunner, v: &super::repository::ValidatedRepo, refname: &str, sha: &str) -> Result<(), GitError> {
-    let cur = runner.text(&v.path, &["rev-parse", "--verify", "--quiet", refname], &read_env()).map(|s| s.trim().to_string()).unwrap_or_default();
+fn restore_ref_if_different(
+    runner: &GitRunner,
+    v: &super::repository::ValidatedRepo,
+    refname: &str,
+    sha: &str,
+) -> Result<(), GitError> {
+    let cur = runner
+        .text(
+            &v.path,
+            &["rev-parse", "--verify", "--quiet", refname],
+            &read_env(),
+        )
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     if cur == sha {
         return Ok(());
     }
-    runner.run(&v.path, &["update-ref", refname, sha], &RunOptions::default())?;
+    runner.run(
+        &v.path,
+        &["update-ref", refname, sha],
+        &RunOptions::default(),
+    )?;
     Ok(())
 }
 
 fn now_iso() -> String {
-    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
     format!("{ms}")
 }
 
-pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, hard: bool) -> Result<Option<String>, GitError> {
+pub fn apply_ref_snapshot(
+    runner: &GitRunner,
+    repo_path: &str,
+    snap: &Value,
+    hard: bool,
+) -> Result<Option<String>, GitError> {
     let v = validate_repo(runner, repo_path)?;
     let before = get_repo_snapshot(runner, &v.path, Some(&v))?;
     let mut backup_msg: Option<String> = None;
-    if hard && before["files"].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+    if hard
+        && before["files"]
+            .as_array()
+            .map(|a| !a.is_empty())
+            .unwrap_or(false)
+    {
         let msg = format!("atlasgit: safety backup before undo ({})", now_iso());
         let mut ropts = editor_env();
         ropts.timeout_ms = Some(120_000);
-        runner.run(&v.path, &["stash", "push", "--include-untracked", "-m", &msg], &ropts)?;
+        runner.run(
+            &v.path,
+            &["stash", "push", "--include-untracked", "-m", &msg],
+            &ropts,
+        )?;
         backup_msg = Some(msg);
     }
     let mut cur_opts = read_env();
     cur_opts.allow_exit_codes = vec![0, 1, 128];
     let cur_sym = runner.run(&v.path, &["symbolic-ref", "--quiet", "HEAD"], &cur_opts)?;
     let cur_branch = if cur_sym.exit_code == 0 && !cur_sym.stdout.trim().is_empty() {
-        Some(cur_sym.stdout.trim().trim_start_matches("refs/heads/").to_string())
+        Some(
+            cur_sym
+                .stdout
+                .trim()
+                .trim_start_matches("refs/heads/")
+                .to_string(),
+        )
     } else {
         None
     };
@@ -100,7 +166,11 @@ pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, har
                 if let Some(cb) = &cur_branch {
                     let _ = cb;
                 }
-                runner.run(&v.path, &["symbolic-ref", "HEAD", &format!("refs/heads/{tb}")], &RunOptions::default())?;
+                runner.run(
+                    &v.path,
+                    &["symbolic-ref", "HEAD", &format!("refs/heads/{tb}")],
+                    &RunOptions::default(),
+                )?;
             }
             if head_type == "branch" {
                 if let Some(ts) = &target_sha {
@@ -110,7 +180,11 @@ pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, har
                     } else {
                         runner.run(&v.path, &["reset", "--soft", ts], &RunOptions::default())?;
                     }
-                    runner.run(&v.path, &["update-ref", &refname, ts], &RunOptions::default())?;
+                    runner.run(
+                        &v.path,
+                        &["update-ref", &refname, ts],
+                        &RunOptions::default(),
+                    )?;
                 }
             } else {
                 let refname = format!("refs/heads/{tb}");
@@ -121,7 +195,11 @@ pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, har
         }
     } else if head_type == "detached" {
         if let Some(sha) = snap["head"]["sha"].as_str() {
-            runner.run(&v.path, &["update-ref", "--no-deref", "HEAD", sha], &RunOptions::default())?;
+            runner.run(
+                &v.path,
+                &["update-ref", "--no-deref", "HEAD", sha],
+                &RunOptions::default(),
+            )?;
             let mut opts = read_env();
             opts.allow_exit_codes = vec![0, 1, 128];
             if hard {
@@ -133,8 +211,19 @@ pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, har
     }
 
     // Restore / delete local branches.
-    let now_refs = runner.run(&v.path, &["for-each-ref", "--format=%(refname)", "refs/heads"], &read_env())?.stdout;
-    let now_branches: HashSet<String> = now_refs.lines().map(|r| r.trim()).filter(|r| r.starts_with("refs/heads/")).map(|s| s.to_string()).collect();
+    let now_refs = runner
+        .run(
+            &v.path,
+            &["for-each-ref", "--format=%(refname)", "refs/heads"],
+            &read_env(),
+        )?
+        .stdout;
+    let now_branches: HashSet<String> = now_refs
+        .lines()
+        .map(|r| r.trim())
+        .filter(|r| r.starts_with("refs/heads/"))
+        .map(|s| s.to_string())
+        .collect();
     let snap_branches = snap["branches"].as_object().cloned().unwrap_or_default();
     for r in &now_branches {
         if !snap_branches.contains_key(r) {
@@ -148,8 +237,19 @@ pub fn apply_ref_snapshot(runner: &GitRunner, repo_path: &str, snap: &Value, har
     }
 
     // Restore / delete tags.
-    let now_tags_out = runner.run(&v.path, &["for-each-ref", "--format=%(refname)", "refs/tags"], &read_env())?.stdout;
-    let now_tags: HashSet<String> = now_tags_out.lines().map(|r| r.trim()).filter(|r| r.starts_with("refs/tags/")).map(|s| s.to_string()).collect();
+    let now_tags_out = runner
+        .run(
+            &v.path,
+            &["for-each-ref", "--format=%(refname)", "refs/tags"],
+            &read_env(),
+        )?
+        .stdout;
+    let now_tags: HashSet<String> = now_tags_out
+        .lines()
+        .map(|r| r.trim())
+        .filter(|r| r.starts_with("refs/tags/"))
+        .map(|s| s.to_string())
+        .collect();
     let snap_tags = snap["tags"].as_object().cloned().unwrap_or_default();
     for r in &now_tags {
         if !snap_tags.contains_key(r) {
@@ -168,7 +268,15 @@ fn comparable(snap: &Value) -> String {
     json!({ "head": snap["head"], "branches": snap["branches"], "tags": snap["tags"] }).to_string()
 }
 
-pub fn record_undo(store: &Store, runner: &GitRunner, repo_path: &str, label: &str, kind: &str, before: &Value, head_mode: &str) -> Result<(), String> {
+pub fn record_undo(
+    store: &Store,
+    runner: &GitRunner,
+    repo_path: &str,
+    label: &str,
+    kind: &str,
+    before: &Value,
+    head_mode: &str,
+) -> Result<(), String> {
     let after = capture_refs(runner, repo_path).map_err(|e| e.message)?;
     if comparable(before) == comparable(&after) {
         return Ok(());
@@ -177,10 +285,18 @@ pub fn record_undo(store: &Store, runner: &GitRunner, repo_path: &str, label: &s
     Ok(())
 }
 
-pub fn undo_last(store: &Store, runner: &GitRunner, repo_path: &str) -> Result<(String, Option<String>), GitError> {
-    let row = store.get_undo_top(repo_path).map_err(GitError::new)?.ok_or_else(|| GitError::new("Nothing to undo"))?;
+pub fn undo_last(
+    store: &Store,
+    runner: &GitRunner,
+    repo_path: &str,
+) -> Result<(String, Option<String>), GitError> {
+    let row = store
+        .get_undo_top(repo_path)
+        .map_err(GitError::new)?
+        .ok_or_else(|| GitError::new("Nothing to undo"))?;
     let before_raw = row["before"].as_str().unwrap_or("{}");
-    let before: Value = serde_json::from_str(before_raw).map_err(|e| GitError::new(format!("Corrupt undo entry: {e}")))?;
+    let before: Value = serde_json::from_str(before_raw)
+        .map_err(|e| GitError::new(format!("Corrupt undo entry: {e}")))?;
     let row_id = row["id"].as_i64().unwrap_or(0);
     let soft = row["headMode"].as_str().unwrap_or("hard") == "soft";
     let backup = apply_ref_snapshot(runner, repo_path, &before, !soft)?;
@@ -188,10 +304,18 @@ pub fn undo_last(store: &Store, runner: &GitRunner, repo_path: &str) -> Result<(
     Ok((row["label"].as_str().unwrap_or("").to_string(), backup))
 }
 
-pub fn redo_last(store: &Store, runner: &GitRunner, repo_path: &str) -> Result<(String, Option<String>), GitError> {
-    let row = store.get_redo_top(repo_path).map_err(GitError::new)?.ok_or_else(|| GitError::new("Nothing to redo"))?;
+pub fn redo_last(
+    store: &Store,
+    runner: &GitRunner,
+    repo_path: &str,
+) -> Result<(String, Option<String>), GitError> {
+    let row = store
+        .get_redo_top(repo_path)
+        .map_err(GitError::new)?
+        .ok_or_else(|| GitError::new("Nothing to redo"))?;
     let after_raw = row["after"].as_str().unwrap_or("{}");
-    let after: Value = serde_json::from_str(after_raw).map_err(|e| GitError::new(format!("Corrupt redo entry: {e}")))?;
+    let after: Value = serde_json::from_str(after_raw)
+        .map_err(|e| GitError::new(format!("Corrupt redo entry: {e}")))?;
     let row_id = row["id"].as_i64().unwrap_or(0);
     let backup = apply_ref_snapshot(runner, repo_path, &after, true)?;
     store.mark_undone(row_id, false).map_err(GitError::new)?;

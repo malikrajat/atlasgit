@@ -26,7 +26,14 @@ pub fn new_id(prefix: &str) -> String {
     x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53_u128);
     x ^= x >> 33;
     let hex = format!("{:032x}", x);
-    let uuid = format!("{}-{}-4{}-8{}-{}", &hex[0..8], &hex[8..12], &hex[13..16], &hex[17..20], &hex[20..32]);
+    let uuid = format!(
+        "{}-{}-4{}-8{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[13..16],
+        &hex[17..20],
+        &hex[20..32]
+    );
     if prefix.is_empty() {
         uuid
     } else {
@@ -83,10 +90,10 @@ pub fn default_layout() -> Value {
 pub fn default_preferences() -> Value {
     json!({
         "theme": "dark",
-        "customAccent": "#35c2a1",
-        "customBackground": "#0e121b",
-        "fontFamily": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, \"Ubuntu\", Cantarell, sans-serif",
-        "fontSize": 13,
+        "customAccent": "#7da2ff",
+        "customBackground": "#111827",
+        "fontFamily": "\"Segoe UI Variable Text\", \"Inter\", \"Segoe UI\", system-ui, -apple-system, \"Ubuntu\", Cantarell, sans-serif",
+        "fontSize": 14,
         "monoFont": "\"Cascadia Code\", \"JetBrains Mono\", \"Cascadia Mono\", Consolas, ui-monospace, monospace",
         "autoFetchInterval": 0,
         "autoPrune": true,
@@ -98,6 +105,10 @@ pub fn default_preferences() -> Value {
         "autoGcGitRepositories": true,
         "autoGcRetentionDays": 30,
         "rememberTabs": true,
+        "startPageDefault": true,
+        "pinRepositoriesPage": true,
+        "pinRepoGroupsPage": true,
+        "reuseRepoTab": false,
         "gitExecutable": "git",
         "gitLongpaths": true,
         "gitAutoCrlf": "true",
@@ -156,7 +167,7 @@ pub fn default_preferences() -> Value {
         },
         "shortcuts": default_shortcuts(),
         "dismissedAiCoach": false,
-        "defaultWorkspaceColor": "#35c2a1",
+        "defaultWorkspaceColor": "#6f8cff",
         "teamServerUrl": "",
         "teamAutoPublish": false,
         "crashReportingConsent": false,
@@ -177,7 +188,10 @@ pub fn default_preferences() -> Value {
         "developerEmail": "",
         "developerHireUrl": "",
         "developerContactUrl": "",
-        "developerGitHub": "https://github.com/malikrajat"
+        "developerGitHub": "https://github.com/malikrajat",
+        "prSavedSearches": [],
+        "issueSavedSearches": [],
+        "issueBranchLinks": {}
     })
 }
 
@@ -201,13 +215,11 @@ pub fn merge_into(base: &mut Value, overlay: &Value) {
 /// graph settings, graph column widths, AI settings and keyboard shortcuts.
 pub fn preferences_with_defaults(stored: Option<&str>) -> Value {
     let mut base = default_preferences();
-    if let Some(raw) = stored {
-        if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-            if let Value::Object(mut stored_map) = parsed {
-                // Keep defaults for unknown/missing nested keys.
-                merge_into(&mut base, &Value::Object(stored_map));
-            }
-        }
+    if let Some(Value::Object(stored_map)) =
+        stored.and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+    {
+        // Keep defaults for unknown/missing nested keys.
+        merge_into(&mut base, &Value::Object(stored_map));
     }
     base
 }
@@ -248,17 +260,95 @@ pub struct ProviderMeta {
 
 pub fn provider_meta(kind: &str) -> Option<ProviderMeta> {
     let m = match kind {
-        "github" => ProviderMeta { label: "GitHub", category: "hosting", base_url: "https://api.github.com", token_label: "Personal access token", token_hint: "ghp_… or github_pat_… (repo, read:user, read:org; add project for Projects)", needs_base_url: false },
-        "github-enterprise" => ProviderMeta { label: "GitHub Enterprise Server", category: "hosting", base_url: "https://github.example.com/api/v3", token_label: "Personal access token", token_hint: "Token from your GitHub Enterprise instance", needs_base_url: true },
-        "gitlab" => ProviderMeta { label: "GitLab", category: "hosting", base_url: "https://gitlab.com/api/v4", token_label: "Personal access token", token_hint: "glpat-… (api, read_user, read_repository)", needs_base_url: false },
-        "gitlab-self-managed" => ProviderMeta { label: "GitLab Self-Managed", category: "hosting", base_url: "https://gitlab.example.com/api/v4", token_label: "Personal access token", token_hint: "glpat-… from your GitLab instance", needs_base_url: true },
-        "bitbucket" => ProviderMeta { label: "Bitbucket Cloud", category: "hosting", base_url: "https://api.bitbucket.org/2.0", token_label: "App password / access token", token_hint: "App password or workspace/repository access token", needs_base_url: false },
-        "bitbucket-datacenter" => ProviderMeta { label: "Bitbucket Data Center", category: "hosting", base_url: "https://bitbucket.example.com", token_label: "Personal access token", token_hint: "HTTP access token (Bearer)", needs_base_url: true },
-        "azure-devops" => ProviderMeta { label: "Azure DevOps Services", category: "hosting", base_url: "https://dev.azure.com/your-org", token_label: "Personal access token", token_hint: "PAT with Code (Read & Write) and Work Items (Read & Write) scopes", needs_base_url: true },
-        "azure-devops-server" => ProviderMeta { label: "Azure DevOps Server", category: "hosting", base_url: "https://tfs.example.com/tfs/DefaultCollection", token_label: "Personal access token", token_hint: "PAT from your Azure DevOps Server (Code + Work Items scopes)", needs_base_url: true },
-        "jira" => ProviderMeta { label: "Jira Cloud", category: "issues", base_url: "https://your-domain.atlassian.net", token_label: "API token", token_hint: "Atlassian API token; enter your account email above", needs_base_url: true },
-        "jira-datacenter" => ProviderMeta { label: "Jira Data Center", category: "issues", base_url: "https://jira.example.com", token_label: "Personal access token", token_hint: "Jira PAT (Bearer) or password with username", needs_base_url: true },
-        "trello" => ProviderMeta { label: "Trello", category: "issues", base_url: "https://api.trello.com/1", token_label: "API token", token_hint: "Trello token; set API key in the username field or extra settings", needs_base_url: false },
+        "github" => ProviderMeta {
+            label: "GitHub",
+            category: "hosting",
+            base_url: "https://api.github.com",
+            token_label: "Personal access token",
+            token_hint:
+                "ghp_… or github_pat_… (repo, read:user, read:org; add project for Projects)",
+            needs_base_url: false,
+        },
+        "github-enterprise" => ProviderMeta {
+            label: "GitHub Enterprise Server",
+            category: "hosting",
+            base_url: "https://github.example.com/api/v3",
+            token_label: "Personal access token",
+            token_hint: "Token from your GitHub Enterprise instance",
+            needs_base_url: true,
+        },
+        "gitlab" => ProviderMeta {
+            label: "GitLab",
+            category: "hosting",
+            base_url: "https://gitlab.com/api/v4",
+            token_label: "Personal access token",
+            token_hint: "glpat-… (api, read_user, read_repository)",
+            needs_base_url: false,
+        },
+        "gitlab-self-managed" => ProviderMeta {
+            label: "GitLab Self-Managed",
+            category: "hosting",
+            base_url: "https://gitlab.example.com/api/v4",
+            token_label: "Personal access token",
+            token_hint: "glpat-… from your GitLab instance",
+            needs_base_url: true,
+        },
+        "bitbucket" => ProviderMeta {
+            label: "Bitbucket Cloud",
+            category: "hosting",
+            base_url: "https://api.bitbucket.org/2.0",
+            token_label: "App password / access token",
+            token_hint: "App password or workspace/repository access token",
+            needs_base_url: false,
+        },
+        "bitbucket-datacenter" => ProviderMeta {
+            label: "Bitbucket Data Center",
+            category: "hosting",
+            base_url: "https://bitbucket.example.com",
+            token_label: "Personal access token",
+            token_hint: "HTTP access token (Bearer)",
+            needs_base_url: true,
+        },
+        "azure-devops" => ProviderMeta {
+            label: "Azure DevOps Services",
+            category: "hosting",
+            base_url: "https://dev.azure.com/your-org",
+            token_label: "Personal access token",
+            token_hint: "PAT with Code (Read & Write) and Work Items (Read & Write) scopes",
+            needs_base_url: true,
+        },
+        "azure-devops-server" => ProviderMeta {
+            label: "Azure DevOps Server",
+            category: "hosting",
+            base_url: "https://tfs.example.com/tfs/DefaultCollection",
+            token_label: "Personal access token",
+            token_hint: "PAT from your Azure DevOps Server (Code + Work Items scopes)",
+            needs_base_url: true,
+        },
+        "jira" => ProviderMeta {
+            label: "Jira Cloud",
+            category: "issues",
+            base_url: "https://your-domain.atlassian.net",
+            token_label: "API token",
+            token_hint: "Atlassian API token; enter your account email above",
+            needs_base_url: true,
+        },
+        "jira-datacenter" => ProviderMeta {
+            label: "Jira Data Center",
+            category: "issues",
+            base_url: "https://jira.example.com",
+            token_label: "Personal access token",
+            token_hint: "Jira PAT (Bearer) or password with username",
+            needs_base_url: true,
+        },
+        "trello" => ProviderMeta {
+            label: "Trello",
+            category: "issues",
+            base_url: "https://api.trello.com/1",
+            token_label: "API token",
+            token_hint: "Trello token; set API key in the username field or extra settings",
+            needs_base_url: false,
+        },
         _ => return None,
     };
     Some(m)
@@ -282,12 +372,24 @@ pub fn json_obj(v: Value) -> Map<String, Value> {
     }
 }
 
-
 /// Built-in AI provider presets. Categories and presets are data-driven so new
 /// cloud providers can be added without changing the UI or backend machinery;
 /// users can also create custom presets at runtime (stored per profile).
 pub fn ai_provider_presets() -> Value {
-    let p = |id: &str, name: &str, category: &str, kind: &str, base_url: &str, default_model: &str, models: &[&str], requires_key: bool, key_label: &str, key_hint: &str, docs_url: &str, notes: &str, badge: &str| -> Value {
+    let p = |id: &str,
+             name: &str,
+             category: &str,
+             kind: &str,
+             base_url: &str,
+             default_model: &str,
+             models: &[&str],
+             requires_key: bool,
+             key_label: &str,
+             key_hint: &str,
+             docs_url: &str,
+             notes: &str,
+             badge: &str|
+     -> Value {
         json!({
             "id": id, "name": name, "category": category, "kind": kind, "baseUrl": base_url,
             "defaultModel": default_model, "models": models, "requiresKey": requires_key,

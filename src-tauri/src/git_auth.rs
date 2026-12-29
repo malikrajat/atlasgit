@@ -12,7 +12,9 @@ fn host_from_prompt(prompt: &str) -> Option<String> {
     let scheme = prompt.find("://")?;
     let after = &prompt[scheme + 3..];
     let authority = after
-        .split(|c: char| c == '/' || c == '\'' || c == '"' || c == '?' || c == '#' || c.is_whitespace())
+        .split(|c: char| {
+            c == '/' || c == '\'' || c == '"' || c == '?' || c == '#' || c.is_whitespace()
+        })
         .next()?;
     let host_port = authority.rsplit('@').next()?;
     let host = if host_port.starts_with('[') {
@@ -21,7 +23,11 @@ fn host_from_prompt(prompt: &str) -> Option<String> {
         host_port.split(':').next()?.to_string()
     };
     let host = host.trim_end_matches('.').to_lowercase();
-    if host.is_empty() { None } else { Some(host) }
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
 }
 
 /// Pure helper: given the parsed auth map (host -> { username, token }) and Git's prompt
@@ -31,11 +37,19 @@ pub fn askpass_answer_from(map: &Value, prompt: &str) -> Option<String> {
     let obj = map.as_object()?;
     let lower = prompt.to_lowercase();
     let host = host_from_prompt(prompt)?;
-    let (_, entry) = obj.iter().find(|(key, _)| key.trim_end_matches('.').eq_ignore_ascii_case(&host))?;
+    let (_, entry) = obj
+        .iter()
+        .find(|(key, _)| key.trim_end_matches('.').eq_ignore_ascii_case(&host))?;
     if lower.contains("username") {
-        entry.get("username").and_then(|v| v.as_str()).map(|s| s.to_string())
+        entry
+            .get("username")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
     } else if lower.contains("password") {
-        entry.get("token").and_then(|v| v.as_str()).map(|s| s.to_string())
+        entry
+            .get("token")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
     } else {
         None
     }
@@ -46,7 +60,10 @@ pub fn askpass_entry(args: &[String]) -> i32 {
     // Git normally passes the prompt as one argument; joining also handles launchers that split it.
     let prompt = args.join(" ");
     let prompt = prompt.as_str();
-    let Some(raw) = std::env::var("ATLAS_GIT_AUTH").ok().filter(|s| !s.trim().is_empty()) else {
+    let Some(raw) = std::env::var("ATLAS_GIT_AUTH")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+    else {
         return 1;
     };
     let Ok(map) = serde_json::from_str::<Value>(&raw) else {
@@ -72,14 +89,39 @@ mod tests {
             "github.com": { "username": "x-access-token", "token": "gho_test_token" },
             "ghe.example.com": { "username": "x-access-token", "token": "gho_enterprise" }
         });
-        assert_eq!(askpass_answer_from(&map, "Username for 'https://github.com': ").as_deref(), Some("x-access-token"));
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://x-access-token@github.com': ").as_deref(), Some("gho_test_token"));
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://ghe.example.com': ").as_deref(), Some("gho_enterprise"));
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://gitlab.com': "), None);
+        assert_eq!(
+            askpass_answer_from(&map, "Username for 'https://github.com': ").as_deref(),
+            Some("x-access-token")
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://x-access-token@github.com': ")
+                .as_deref(),
+            Some("gho_test_token")
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://ghe.example.com': ").as_deref(),
+            Some("gho_enterprise")
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://gitlab.com': "),
+            None
+        );
         // Look-alike or redirected hosts must not receive an existing host's token.
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://github.com.evil.test': "), None);
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://evilgithub.com': "), None);
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://user@github.com.evil.test/x': "), None);
-        assert_eq!(askpass_answer_from(&map, "Password for 'https://github.com:443/': ").as_deref(), Some("gho_test_token"));
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://github.com.evil.test': "),
+            None
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://evilgithub.com': "),
+            None
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://user@github.com.evil.test/x': "),
+            None
+        );
+        assert_eq!(
+            askpass_answer_from(&map, "Password for 'https://github.com:443/': ").as_deref(),
+            Some("gho_test_token")
+        );
     }
 }

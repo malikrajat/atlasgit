@@ -1,6 +1,8 @@
 use atlasgit_lib::defaults::new_id;
 use atlasgit_lib::git::branching::{checkout, continue_operation, create_branch, merge_branch};
-use atlasgit_lib::git::conflict::{auto_resolve_conflicts, get_conflict_file, resolve_binary_conflict, suggest_conflict};
+use atlasgit_lib::git::conflict::{
+    auto_resolve_conflicts, get_conflict_file, resolve_binary_conflict, suggest_conflict,
+};
 use atlasgit_lib::git::engine::GitEngine;
 use atlasgit_lib::git::rebase::get_rebase_preview;
 use atlasgit_lib::git::repository::get_repo_snapshot;
@@ -13,21 +15,33 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 fn temp_repo(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("atlasgit-flow-test-{}-{}", label, new_id("").replace(':', "-")));
+    let dir = std::env::temp_dir().join(format!(
+        "atlasgit-flow-test-{}-{}",
+        label,
+        new_id("").replace(':', "-")
+    ));
     fs::create_dir_all(&dir).unwrap();
     let runner = GitRunner::new("git");
     let opts = RunOptions::default();
     let p = dir.to_str().unwrap();
     runner.run(p, &["init", "-b", "main"], &opts).unwrap();
-    runner.run(p, &["config", "user.name", "Atlas Tester"], &opts).unwrap();
-    runner.run(p, &["config", "user.email", "tester@example.test"], &opts).unwrap();
-    runner.run(p, &["config", "core.autocrlf", "false"], &opts).unwrap();
+    runner
+        .run(p, &["config", "user.name", "Atlas Tester"], &opts)
+        .unwrap();
+    runner
+        .run(p, &["config", "user.email", "tester@example.test"], &opts)
+        .unwrap();
+    runner
+        .run(p, &["config", "core.autocrlf", "false"], &opts)
+        .unwrap();
     dir
 }
 
 fn commit_all(runner: &GitRunner, dir: &Path, message: &str) -> String {
     let p = dir.to_str().unwrap();
-    runner.run(p, &["add", "-A"], &RunOptions::default()).unwrap();
+    runner
+        .run(p, &["add", "-A"], &RunOptions::default())
+        .unwrap();
     let opts = json!({ "message": message });
     let (sha, _) = create_commit(runner, p, &opts).unwrap();
     sha
@@ -48,7 +62,10 @@ fn suggest_conflict_is_explainable_and_conservative() {
     let s = suggest_conflict(&lines(&["base"]), &lines(&["base"]), &lines(&["incoming"]));
     assert_eq!(s["choice"], "theirs");
     assert_eq!(s["confidence"], "high");
-    assert!(s["reason"].as_str().unwrap().contains("Current kept the original lines"));
+    assert!(s["reason"]
+        .as_str()
+        .unwrap()
+        .contains("Current kept the original lines"));
 
     // Only current changed relative to base.
     let s = suggest_conflict(&lines(&["current"]), &lines(&["base"]), &lines(&["base"]));
@@ -59,7 +76,11 @@ fn suggest_conflict_is_explainable_and_conservative() {
     let s = suggest_conflict(&lines(&["value  "]), &lines(&["base"]), &lines(&["value "]));
     assert_eq!(s["choice"], "ours");
     assert_eq!(s["confidence"], "high");
-    assert!(s["reason"].as_str().unwrap().to_lowercase().contains("whitespace"));
+    assert!(s["reason"]
+        .as_str()
+        .unwrap()
+        .to_lowercase()
+        .contains("whitespace"));
 
     // Add/add with different content is a review suggestion, never auto-applied.
     let s = suggest_conflict(&lines(&["alpha"]), &Vec::<String>::new(), &lines(&["beta"]));
@@ -67,17 +88,29 @@ fn suggest_conflict_is_explainable_and_conservative() {
     assert_eq!(s["confidence"], "medium");
 
     // Delete vs modify requires a human decision.
-    let s = suggest_conflict(&Vec::<String>::new(), &lines(&["base"]), &lines(&["changed"]));
+    let s = suggest_conflict(
+        &Vec::<String>::new(),
+        &lines(&["base"]),
+        &lines(&["changed"]),
+    );
     assert_eq!(s["choice"], "");
     assert_eq!(s["confidence"], "low");
 
     // Superset includes the other side: medium confidence hint.
-    let s = suggest_conflict(&lines(&["one", "two", "three"]), &lines(&["base"]), &lines(&["one", "three"]));
+    let s = suggest_conflict(
+        &lines(&["one", "two", "three"]),
+        &lines(&["base"]),
+        &lines(&["one", "three"]),
+    );
     assert_eq!(s["choice"], "ours");
     assert_eq!(s["confidence"], "medium");
 
     // Truly divergent edits stay low confidence with a clear explanation.
-    let s = suggest_conflict(&lines(&["current"]), &lines(&["base"]), &lines(&["incoming"]));
+    let s = suggest_conflict(
+        &lines(&["current"]),
+        &lines(&["base"]),
+        &lines(&["incoming"]),
+    );
     assert_eq!(s["choice"], "");
     assert_eq!(s["confidence"], "low");
     assert!(s["reason"].as_str().unwrap().contains("Both sides changed"));
@@ -116,7 +149,10 @@ fn rebase_preview_reports_steps_conflicts_and_special_cases() {
     assert_eq!(preview["steps"][0]["subject"], "feat: feature change");
     assert_eq!(preview["conflictCheck"], "checked");
     assert_eq!(preview["predictedConflicts"], json!(["a.txt"]));
-    assert_eq!(preview["planUpstream"].as_str().unwrap(), preview["mergeBase"].as_str().unwrap());
+    assert_eq!(
+        preview["planUpstream"].as_str().unwrap(),
+        preview["mergeBase"].as_str().unwrap()
+    );
     // Preview must not modify the working tree.
     let snap = get_repo_snapshot(&runner, p, None).unwrap();
     assert!(snap["files"].as_array().unwrap().is_empty());
@@ -150,7 +186,11 @@ fn rebase_preview_reports_steps_conflicts_and_special_cases() {
     checkout(&runner, p, &main_sha, false, false).unwrap();
     let detached = get_rebase_preview(&runner, p, Some("feature")).unwrap();
     assert!(detached["currentBranch"].is_null());
-    assert!(detached["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("detached")));
+    assert!(detached["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("detached")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -183,8 +223,14 @@ fn conflict_file_reports_suggestions_and_auto_resolve_flow() {
     // Enriched conflict file data includes clean labels, counts and per-block suggestions.
     let cf = get_conflict_file(&runner, p, "other.txt").unwrap();
     assert_eq!(cf["conflictCount"], 1);
-    assert!(cf["oursLabel"].as_str().unwrap().starts_with("Current (main)"));
-    assert!(cf["theirsLabel"].as_str().unwrap().starts_with("Incoming (feature)"));
+    assert!(cf["oursLabel"]
+        .as_str()
+        .unwrap()
+        .starts_with("Current (main)"));
+    assert!(cf["theirsLabel"]
+        .as_str()
+        .unwrap()
+        .starts_with("Incoming (feature)"));
     assert!(!cf["oursLabel"].as_str().unwrap().contains('\u{FFFD}'));
     assert!(!cf["theirsLabel"].as_str().unwrap().contains('\u{FFFD}'));
     assert_eq!(cf["operationKind"], "merge");
@@ -225,7 +271,15 @@ fn conflict_file_reports_suggestions_and_auto_resolve_flow() {
     // After the safe pass, only the ambiguous block is offered for review.
     let cf2 = get_conflict_file(&runner, p, "mixed.txt").unwrap();
     assert_eq!(cf2["conflictCount"], 1);
-    assert_eq!(cf2["segments"].as_array().unwrap().iter().filter(|s| s["type"] == "conflict").count(), 1);
+    assert_eq!(
+        cf2["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["type"] == "conflict")
+            .count(),
+        1
+    );
 
     // Explicit "ours" resolution resolves every remaining block and stages all files.
     let ours = auto_resolve_conflicts(&runner, p, "ours").unwrap();
@@ -277,8 +331,14 @@ fn rebase_branch_with_conflict_resolves_and_continues() {
     let cf = get_conflict_file(&runner, p, "a.txt").unwrap();
     assert_eq!(cf["operationKind"], "rebase");
     assert_eq!(cf["conflictCount"], 1);
-    assert!(cf["theirsLabel"].as_str().unwrap().starts_with("Incoming (your commit on feature)"));
-    assert!(cf["oursLabel"].as_str().unwrap().starts_with("Current (target being rebased onto"));
+    assert!(cf["theirsLabel"]
+        .as_str()
+        .unwrap()
+        .starts_with("Incoming (your commit on feature)"));
+    assert!(cf["oursLabel"]
+        .as_str()
+        .unwrap()
+        .starts_with("Current (target being rebased onto"));
 
     // Resolve with the incoming side, then continue the rebase like the UI does.
     let res = auto_resolve_conflicts(&runner, p, "theirs").unwrap();
@@ -286,14 +346,22 @@ fn rebase_branch_with_conflict_resolves_and_continues() {
     continue_operation(&runner, p, Some("rebase"), None).unwrap();
     let after = get_repo_snapshot(&runner, p, None).unwrap();
     assert!(after["operation"]["kind"].is_null());
-    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "feature-change\n");
-    let subject = runner.text(p, &["log", "-1", "--format=%s"], &RunOptions::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "feature-change\n"
+    );
+    let subject = runner
+        .text(p, &["log", "-1", "--format=%s"], &RunOptions::default())
+        .unwrap();
     assert_eq!(subject.trim(), "feat: feature edit");
     assert_eq!(after["head"]["branch"], "feature");
 
     // Main stayed on its own history.
     checkout(&runner, p, "main", false, false).unwrap();
-    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "main-change\n");
+    assert_eq!(
+        fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "main-change\n"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -313,18 +381,32 @@ fn engine_dispatch_wires_rebase_preview_and_auto_resolve() {
 
     let store = Arc::new(Mutex::new(Store::open(":memory:").unwrap()));
     let engine = GitEngine::new_headless(store);
-    let preview: Value = engine.invoke(p, "getRebasePreview", &json!({ "target": "feature" })).unwrap();
+    let preview: Value = engine
+        .invoke(p, "getRebasePreview", &json!({ "target": "feature" }))
+        .unwrap();
     assert_eq!(preview["targetRef"], "feature");
     assert_eq!(preview["predictedConflicts"], json!(["a.txt"]));
 
     // Merge feature into main -> conflict, then auto-resolve with theirs through the engine dispatcher.
-    let merge = engine.invoke(p, "merge", &json!({ "branch": "feature", "options": {} })).unwrap();
+    let merge = engine
+        .invoke(p, "merge", &json!({ "branch": "feature", "options": {} }))
+        .unwrap();
     assert_eq!(merge["operation"]["kind"], "merge");
     assert_eq!(merge["operation"]["conflicts"].as_array().unwrap().len(), 1);
-    let resolved = engine.invoke(p, "autoResolveConflicts", &json!({ "strategy": "theirs" })).unwrap();
+    let resolved = engine
+        .invoke(p, "autoResolveConflicts", &json!({ "strategy": "theirs" }))
+        .unwrap();
     assert_eq!(resolved["result"]["resolved"].as_array().unwrap().len(), 1);
-    assert_eq!(resolved["snapshot"]["operation"]["conflicts"].as_array().unwrap().len(), 0);
-    let cont = engine.invoke(p, "continueOperation", &json!({ "kind": "merge" })).unwrap();
+    assert_eq!(
+        resolved["snapshot"]["operation"]["conflicts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    let cont = engine
+        .invoke(p, "continueOperation", &json!({ "kind": "merge" }))
+        .unwrap();
     assert!(cont["operation"]["kind"].is_null());
     assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "feature\n");
 
@@ -334,9 +416,13 @@ fn engine_dispatch_wires_rebase_preview_and_auto_resolve() {
     assert_eq!(info["bare"], false);
     assert_eq!(info["objectFormat"].as_str().unwrap_or("sha1"), "sha1");
     assert!(info["path"].as_str().unwrap().len() > 3);
-    let fsck = engine.invoke(p, "runMaintenance", &json!({ "action": "fsck" })).unwrap();
+    let fsck = engine
+        .invoke(p, "runMaintenance", &json!({ "action": "fsck" }))
+        .unwrap();
     assert!(fsck["output"].is_string());
-    assert!(engine.invoke(p, "runMaintenance", &json!({ "action": "bogus" })).is_err());
+    assert!(engine
+        .invoke(p, "runMaintenance", &json!({ "action": "bogus" }))
+        .is_err());
 
     let _ = fs::remove_dir_all(&dir);
 }

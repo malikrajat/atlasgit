@@ -139,7 +139,13 @@ fn parse_hunk_header(line: &str) -> Option<(i64, i64, i64, i64, String)> {
     };
     let (old_start, old_lines) = parse_range(old_part)?;
     let (new_start, new_lines) = parse_range(new_part)?;
-    Some((old_start, old_lines, new_start, new_lines, tail.trim().to_string()))
+    Some((
+        old_start,
+        old_lines,
+        new_start,
+        new_lines,
+        tail.trim().to_string(),
+    ))
 }
 
 pub fn parse_hunk_header_public(line: &str) -> Option<(i64, i64, i64, i64, String)> {
@@ -169,6 +175,7 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
     let mut copy_from = String::new();
     let mut copy_to = String::new();
 
+    #[allow(clippy::too_many_arguments)] // Parser accumulator state threaded through the line scanner.
     fn finish(
         current: &mut Option<FileDiff>,
         files: &mut Vec<FileDiff>,
@@ -193,7 +200,11 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
         if cur.old_path == cur.new_path {
             cur.path = cur.new_path.clone();
         } else {
-            cur.path = if !cur.new_path.is_empty() { cur.new_path.clone() } else { cur.old_path.clone() };
+            cur.path = if !cur.new_path.is_empty() {
+                cur.new_path.clone()
+            } else {
+                cur.old_path.clone()
+            };
         }
         if cur.is_binary {
             cur.status = "binary".into();
@@ -228,6 +239,7 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
         copy_to.clear();
     }
 
+    #[allow(clippy::too_many_arguments)] // Parser accumulator state threaded through the line scanner.
     fn start_new(
         first_line: &str,
         current: &mut Option<FileDiff>,
@@ -241,7 +253,18 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
         copy_from: &mut String,
         copy_to: &mut String,
     ) {
-        finish(current, files, hunk, in_hunks, diff_git_old, diff_git_new, rename_from, rename_to, copy_from, copy_to);
+        finish(
+            current,
+            files,
+            hunk,
+            in_hunks,
+            diff_git_old,
+            diff_git_new,
+            rename_from,
+            rename_to,
+            copy_from,
+            copy_to,
+        );
         let line = strip_cr(first_line);
         let mut old_p = String::new();
         let mut new_p = String::new();
@@ -395,7 +418,9 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
                 cur.new_path = path_from_header(line, "b/").unwrap_or_default();
             } else if line.starts_with("Binary files ") && line.ends_with(" differ") {
                 cur.is_binary = true;
-                let inner = line.trim_start_matches("Binary files ").trim_end_matches(" differ");
+                let inner = line
+                    .trim_start_matches("Binary files ")
+                    .trim_end_matches(" differ");
                 if let Some((a, b)) = inner.split_once(" and ") {
                     if a != "/dev/null" && cur.old_path.is_empty() {
                         cur.old_path = strip_prefix_path(a, "a/");
@@ -472,7 +497,11 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
         }
         let marker = line.chars().next().unwrap_or(' ');
         // Preserve trailing CR on content like the TS parser (rawLine.slice(1)).
-        let content = if raw_line.is_char_boundary(1) { raw_line[1..].to_string() } else { raw_line.chars().skip(1).collect() };
+        let content = if raw_line.is_char_boundary(1) {
+            raw_line[1..].to_string()
+        } else {
+            raw_line.chars().skip(1).collect()
+        };
         if marker == ' ' {
             let h = hunk.as_mut().unwrap();
             let li = h.lines.len();
@@ -534,7 +563,9 @@ pub fn parse_unified_diff(diff_text: &str) -> Vec<FileDiff> {
 }
 
 fn sync_hunk(current: &mut Option<FileDiff>, hunk: &Option<DiffHunk>) {
-    let (Some(cur), Some(h)) = (current.as_mut(), hunk.as_ref()) else { return };
+    let (Some(cur), Some(h)) = (current.as_mut(), hunk.as_ref()) else {
+        return;
+    };
     if let Some(last) = cur.hunks.last_mut() {
         if last.index == h.index {
             *last = h.clone();
@@ -543,7 +574,11 @@ fn sync_hunk(current: &mut Option<FileDiff>, hunk: &Option<DiffHunk>) {
 }
 
 /// Build a patch containing selected hunks/lines from a parsed file diff.
-pub fn build_patch_for_hunks(file: &FileDiff, selections: &[(usize, Option<Vec<usize>>)], reverse: bool) -> String {
+pub fn build_patch_for_hunks(
+    file: &FileDiff,
+    selections: &[(usize, Option<Vec<usize>>)],
+    reverse: bool,
+) -> String {
     let mut out: Vec<String> = file.raw_headers.clone();
     if file.is_binary {
         return if file.hunks.is_empty() && !selections.is_empty() {
@@ -553,8 +588,11 @@ pub fn build_patch_for_hunks(file: &FileDiff, selections: &[(usize, Option<Vec<u
         };
     }
     for (hunk_index, line_indices) in selections {
-        let Some(hunk) = file.hunks.get(*hunk_index) else { continue };
-        let selected: Option<std::collections::HashSet<usize>> = line_indices.as_ref().map(|v| v.iter().copied().collect());
+        let Some(hunk) = file.hunks.get(*hunk_index) else {
+            continue;
+        };
+        let selected: Option<std::collections::HashSet<usize>> =
+            line_indices.as_ref().map(|v| v.iter().copied().collect());
         let mut old_count = 0i64;
         let mut new_count = 0i64;
         let mut kept_changes = 0i64;
@@ -577,12 +615,7 @@ pub fn build_patch_for_hunks(file: &FileDiff, selections: &[(usize, Option<Vec<u
                 };
                 if !include {
                     if selected.is_some() {
-                        if reverse && dl.kind == "add" {
-                            kept.push(format!(" {}", dl.content));
-                            old_count += 1;
-                            new_count += 1;
-                            previous_kept = true;
-                        } else if !reverse && dl.kind == "del" {
+                        if (reverse && dl.kind == "add") || (!reverse && dl.kind == "del") {
                             kept.push(format!(" {}", dl.content));
                             old_count += 1;
                             new_count += 1;
@@ -609,21 +642,37 @@ pub fn build_patch_for_hunks(file: &FileDiff, selections: &[(usize, Option<Vec<u
         if selected.is_some() && kept_changes == 0 {
             continue;
         }
-        let section = if hunk.section.is_empty() { String::new() } else { format!(" {}", hunk.section) };
-        out.push(format!("@@ -{},{} +{},{} @@{}", hunk.old_start, old_count, hunk.new_start, new_count, section));
+        let section = if hunk.section.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", hunk.section)
+        };
+        out.push(format!(
+            "@@ -{},{} +{},{} @@{}",
+            hunk.old_start, old_count, hunk.new_start, new_count, section
+        ));
         out.extend(kept);
     }
     format!("{}\n", out.join("\n"))
 }
 
-pub fn build_partial_patch(file: &FileDiff, hunk_index: usize, line_indices: Option<Vec<usize>>, reverse: bool) -> String {
+pub fn build_partial_patch(
+    file: &FileDiff,
+    hunk_index: usize,
+    line_indices: Option<Vec<usize>>,
+    reverse: bool,
+) -> String {
     build_patch_for_hunks(file, &[(hunk_index, line_indices)], reverse)
 }
 
 pub fn build_added_file_diff(path: &str, content: &str) -> FileDiff {
     let normalized = content.replace("\r\n", "\n");
     let has_trailing_newline = normalized.ends_with('\n');
-    let body = if has_trailing_newline { &normalized[..normalized.len() - 1] } else { normalized.as_str() };
+    let body = if has_trailing_newline {
+        &normalized[..normalized.len() - 1]
+    } else {
+        normalized.as_str()
+    };
     let content_lines: Vec<&str> = if body.is_empty() && !has_trailing_newline {
         Vec::new()
     } else {
@@ -675,7 +724,7 @@ pub fn build_added_file_diff(path: &str, content: &str) -> FileDiff {
         }]
     };
     let additions = hunks
-        .get(0)
+        .first()
         .map(|h| h.lines.iter().filter(|l| l.kind == "add").count() as i64)
         .unwrap_or(0);
     FileDiff {

@@ -148,7 +148,16 @@ export class ProviderService {
       case 'listRepositories':
         return (await this.call(String(args.id), (a, c) => a.listRepositories(c))) as ProviderCallMap[A]['result'];
       case 'listPullRequests':
-        return (await this.call(String(args.id), (a, c) => a.listPullRequests(c, args as { repoFullName?: string; state?: string; search?: string }))) as ProviderCallMap[A]['result'];
+        return (await this.call(String(args.id), (a, c) => a.listPullRequests(c, args as Parameters<ProviderAdapter['listPullRequests']>[1]))) as ProviderCallMap[A]['result'];
+      case 'listPullRequestsPage':
+        return (await this.call(String(args.id), async (a, c) => {
+          const opts = args as Parameters<ProviderAdapter['listPullRequests']>[1];
+          if (a.listPullRequestsPage) return a.listPullRequestsPage(c, opts);
+          const items = await a.listPullRequests(c, opts);
+          const perPage = opts.perPage ?? 100;
+          const page = opts.page ?? 1;
+          return { items, page, perPage, hasMore: items.length >= perPage };
+        })) as ProviderCallMap[A]['result'];
       case 'getPullRequest':
         return (await this.call(String(args.id), (a, c) => a.getPullRequest(c, String(args.repoFullName), Number(args.number)))) as ProviderCallMap[A]['result'];
       case 'createPullRequest':
@@ -156,8 +165,23 @@ export class ProviderService {
       case 'getPullRequestOptions':
         return (await this.call(String(args.id), async (a, c) => {
           if (a.getPullRequestOptions) return a.getPullRequestOptions(c, String(args.repoFullName));
-          const empty: PullRequestOptions = { users: [], labels: [], milestones: [], projects: [], issues: [] };
+          const empty: PullRequestOptions = { users: [], labels: [], milestones: [], projects: [], issues: [], teams: [], suggestedReviewers: [], templates: [] };
           return empty;
+        })) as ProviderCallMap[A]['result'];
+      case 'createLabel':
+        return (await this.call(String(args.id), async (a, c) => {
+          if (!a.createLabel) throw new ProviderError(400, 'This integration does not support creating labels.');
+          return a.createLabel(c, args as { repoFullName: string; name: string; color?: string; description?: string });
+        })) as ProviderCallMap[A]['result'];
+      case 'saveMilestone':
+        return (await this.call(String(args.id), async (a, c) => {
+          if (!a.saveMilestone) throw new ProviderError(400, 'This integration does not support creating or editing milestones.');
+          return a.saveMilestone(c, args as { repoFullName: string; number?: number; title: string; description?: string; dueOn?: string; state?: string });
+        })) as ProviderCallMap[A]['result'];
+      case 'searchPullRequestIssues':
+        return (await this.call(String(args.id), async (a, c) => {
+          if (!a.searchPullRequestIssues) return [];
+          return a.searchPullRequestIssues(c, args as { repoFullName?: string; query: string });
         })) as ProviderCallMap[A]['result'];
       case 'commentPullRequest':
         return (await this.call(String(args.id), (a, c) => a.commentPullRequest(c, String(args.repoFullName), Number(args.number), String(args.body)))) as ProviderCallMap[A]['result'];
@@ -171,6 +195,266 @@ export class ProviderService {
         return (await this.call(String(args.id), (a, c) => a.createIssue(c, args.input as CreateIssueInput))) as ProviderCallMap[A]['result'];
       case 'updateIssueStatus':
         return (await this.call(String(args.id), (a, c) => a.updateIssueStatus(c, String(args.issueKey), String(args.status), args.project as string | undefined))) as ProviderCallMap[A]['result'];
+      case 'updatePullRequest':
+      case 'setPullRequestState':
+      case 'updatePullRequestBranch':
+      case 'setPullRequestAutoMerge':
+      case 'setPullRequestMergeQueue':
+      case 'createReviewComment':
+      case 'updateReviewComment':
+      case 'deleteReviewComment':
+      case 'resolveReviewThread':
+      case 'applySuggestion':
+      case 'createPendingReview':
+      case 'submitReview':
+      case 'deleteReview':
+      case 'dismissReview':
+      case 'requestPullRequestReviewers':
+      case 'removePullRequestReviewers':
+      case 'addPullRequestAssignees':
+      case 'removePullRequestAssignees':
+      case 'addPullRequestLabels':
+      case 'removePullRequestLabels':
+      case 'setPullRequestMilestone':
+      case 'addPullRequestProjects':
+      case 'removePullRequestProjects':
+      case 'addReaction':
+      case 'listIssuesPage':
+      case 'getIssue':
+      case 'getIssueOptions':
+      case 'searchPullRequestOptions':
+      case 'uploadCommentAttachment':
+      case 'getRateLimitStatus':
+      case 'batchProviderActions':
+      case 'listIssueComments':
+      case 'commentIssue':
+      case 'updateIssueComment':
+      case 'deleteIssueComment':
+      case 'updateIssue':
+      case 'setIssueState':
+      case 'setIssueLock':
+      case 'setIssuePinned':
+      case 'transferIssue':
+      case 'addSubIssue':
+      case 'removeSubIssue':
+      case 'addIssueDependency':
+      case 'removeIssueDependency':
+      case 'addIssueProjects':
+      case 'removeIssueProjects':
+      case 'linkIssueToPullRequest':
+      case 'setIssueSubscription':
+      case 'setIssueReadState':
+      case 'listNotifications':
+      case 'markNotificationsRead':
+      case 'getRemoteRepository':
+      case 'listRemoteFiles':
+      case 'getRemoteReadme':
+      case 'listRemoteBranches':
+      case 'listRemoteTags':
+      case 'listRemoteCommits':
+      case 'getRemoteCommit':
+      case 'compareRemoteRefs':
+      case 'listReleases':
+      case 'saveRelease':
+      case 'deleteRelease':
+      case 'uploadReleaseAsset':
+      case 'deleteReleaseAsset':
+      case 'createRepository':
+      case 'forkRepository':
+      case 'updateRemoteRepository':
+      case 'transferRepository':
+      case 'deleteRepository':
+      case 'getBranchProtection':
+      case 'updateBranchProtection':
+      case 'deleteBranchProtection':
+      case 'listRepositoryRulesets':
+      case 'getRepositoryRuleset':
+      case 'saveRepositoryRuleset':
+      case 'deleteRepositoryRuleset':
+      case 'listCollaborators':
+      case 'addCollaborator':
+      case 'removeCollaborator':
+      case 'listRepositoryTeams':
+      case 'addRepositoryTeam':
+      case 'removeRepositoryTeam':
+      case 'listDeployKeys':
+      case 'addDeployKey':
+      case 'removeDeployKey':
+      case 'listWebhooks':
+      case 'saveWebhook':
+      case 'deleteWebhook':
+      case 'pingWebhook':
+      case 'listGithubApps':
+      case 'listEnvironments':
+      case 'saveEnvironment':
+      case 'deleteEnvironment':
+      case 'searchRepositories':
+      case 'searchCode':
+      case 'searchCommits':
+      case 'getPagesConfig':
+      case 'configurePages':
+      case 'listPagesBuilds':
+      case 'requestPagesBuild':
+      case 'getRepositoryInsights':
+      case 'listWorkflows':
+      case 'getWorkflow':
+      case 'getWorkflowFile':
+      case 'dispatchWorkflow':
+      case 'listWorkflowRuns':
+      case 'getWorkflowRun':
+      case 'listWorkflowRunJobs':
+      case 'getWorkflowJobLogs':
+      case 'rerunWorkflowRun':
+      case 'rerunWorkflowJob':
+      case 'rerunFailedWorkflowJobs':
+      case 'cancelWorkflowRun':
+      case 'listWorkflowArtifacts':
+      case 'deleteWorkflowArtifact':
+      case 'listActionsCaches':
+      case 'deleteActionsCache':
+      case 'deleteActionsCachesByKey':
+      case 'listTestReports':
+      case 'listCheckRunAnnotations':
+      case 'listDeployments':
+      case 'listDeploymentStatuses':
+      case 'createDeployment':
+      case 'createDeploymentStatus':
+      case 'listPendingDeployments':
+      case 'reviewPendingDeployments':
+      case 'listActionsSecrets':
+      case 'saveActionSecret':
+      case 'deleteActionSecret':
+      case 'listActionsVariables':
+      case 'saveActionVariable':
+      case 'deleteActionsVariable':
+      case 'listSelfHostedRunners':
+      case 'getSelfHostedRunner':
+      case 'deleteSelfHostedRunner':
+      case 'createRunnerRegistrationToken':
+      case 'createRunnerRemoveToken':
+      case 'listPackages':
+      case 'listPackageVersions':
+      case 'deletePackageVersion':
+      case 'restorePackageVersion':
+      case 'deletePackage':
+      case 'publishPackage':
+      case 'listDependabotAlerts':
+      case 'getDependabotAlert':
+      case 'updateDependabotAlert':
+      case 'getDependabotConfig':
+      case 'setDependabotAlerts':
+      case 'setDependabotSecurityUpdates':
+      case 'listDependabotSecrets':
+      case 'saveDependabotSecret':
+      case 'deleteDependabotSecret':
+      case 'listDependabotPulls':
+      case 'dependabotPrCommand':
+      case 'listCodeScanningAlerts':
+      case 'getCodeScanningAlert':
+      case 'updateCodeScanningAlert':
+      case 'listSecretScanningAlerts':
+      case 'getSecretScanningAlert':
+      case 'updateSecretScanningAlert':
+      case 'listRepositorySecurityAdvisories':
+      case 'getGlobalSecurityAdvisory':
+      case 'listGlobalSecurityAdvisories':
+      case 'createRepositorySecurityAdvisory':
+      case 'updateRepositorySecurityAdvisory':
+      case 'requestRepositorySecurityAdvisoryCve':
+      case 'getSecurityPolicy':
+      case 'saveSecurityPolicy':
+      case 'getVulnerabilityReporting':
+      case 'setVulnerabilityReporting':
+      case 'listOrganizations':
+      case 'getOrganization':
+      case 'listOrgMembers':
+      case 'listOrgOutsideCollaborators':
+      case 'inviteOrgMember':
+      case 'removeOrgMember':
+      case 'setOrgMemberRole':
+      case 'listOrganizationTeams':
+      case 'getOrganizationTeam':
+      case 'createOrganizationTeam':
+      case 'updateOrganizationTeam':
+      case 'deleteOrganizationTeam':
+      case 'listTeamMembers':
+      case 'addTeamMember':
+      case 'removeTeamMember':
+      case 'listTeamRepos':
+      case 'addTeamRepo':
+      case 'removeTeamRepo':
+      case 'listCustomRepositoryRoles':
+      case 'createCustomRepositoryRole':
+      case 'updateCustomRepositoryRole':
+      case 'deleteCustomRepositoryRole':
+      case 'listOrgAuditLog':
+      case 'listEnterpriseAuditLog':
+      case 'listOrgCredentialAuthorizations':
+      case 'removeOrgCredentialAuthorization':
+      case 'listScimUsers':
+      case 'createScimUser':
+      case 'updateScimUser':
+      case 'deleteScimUser':
+      case 'listScimGroups':
+      case 'createScimGroup':
+      case 'deleteScimGroup':
+      case 'listDiscussions':
+      case 'getDiscussion':
+      case 'listDiscussionCategories':
+      case 'createDiscussion':
+      case 'updateDiscussion':
+      case 'replyDiscussion':
+      case 'updateDiscussionComment':
+      case 'deleteDiscussionComment':
+      case 'deleteDiscussion':
+      case 'setDiscussionLocked':
+      case 'markDiscussionCommentAsAnswer':
+      case 'unmarkDiscussionCommentAsAnswer':
+      case 'listWikiPages':
+      case 'getWikiPage':
+      case 'saveWikiPage':
+      case 'deleteWikiPage':
+      case 'listGists':
+      case 'getGist':
+      case 'createGist':
+      case 'updateGist':
+      case 'deleteGist':
+      case 'listGistComments':
+      case 'createGistComment':
+      case 'starGist':
+      case 'listSponsors':
+      case 'getCopilotBilling':
+      case 'listCopilotSeats':
+      case 'addCopilotSeats':
+      case 'removeCopilotSeats':
+      case 'listMarketplacePlans':
+      case 'listMarketplacePlanAccounts':
+      case 'listOrgGithubAppInstallations':
+      case 'listUserGithubAppInstallations':
+      case 'listInstallationRepos':
+      case 'updateInstallationRepo':
+      case 'getNotificationThread':
+      case 'setNotificationThreadReadState':
+      case 'markNotificationThreadDone':
+      case 'getNotificationThreadSubscription':
+      case 'setNotificationThreadSubscription':
+      case 'listProjects':
+      case 'getProject':
+      case 'listProjectItems':
+      case 'addProjectItem':
+      case 'removeProjectItem':
+      case 'createProject':
+      case 'updateProject':
+      case 'deleteProject':
+      case 'setProjectItemField':
+      case 'clearProjectItemField':
+      case 'listProjectViews':
+      case 'createProjectView':
+      case 'updateProjectView':
+      case 'deleteProjectView':
+      case 'listProjectWorkflows':
+      case 'deleteProjectWorkflow':
+        throw new ProviderError(400, 'This pull request / issue / repository / GitHub action is available in the desktop app runtime.');
       default: {
         const never: never = action;
         throw new Error(`Unknown provider action: ${String(never)}`);

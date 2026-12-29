@@ -6,6 +6,8 @@ fn main() {
         std::process::exit(atlasgit_lib::git_auth::askpass_entry(&args[pos + 1..]));
     }
     // `cargo test` also executes harness=false test binaries directly without arguments.
-    if args.len() < 2 { return; }
+    if args.len() < 2 {
+        return;
+    }
     std::process::exit(atlasgit_lib::git_auth::askpass_entry(&args[1..]));
 }

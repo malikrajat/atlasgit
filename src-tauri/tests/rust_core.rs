@@ -1,10 +1,12 @@
 use atlasgit_lib::defaults::new_id;
 use atlasgit_lib::diffparse::{build_added_file_diff, build_partial_patch, parse_unified_diff};
 use atlasgit_lib::git::branching::{create_branch, merge_branch};
-use atlasgit_lib::git::conflict::{apply_choice_to_working_text, count_conflict_markers, parse_conflict_markers};
+use atlasgit_lib::git::conflict::{
+    apply_choice_to_working_text, count_conflict_markers, parse_conflict_markers,
+};
 use atlasgit_lib::git::diff::get_diff;
-use atlasgit_lib::git::graph::{get_commit_details, get_graph};
 use atlasgit_lib::git::engine::GitEngine;
+use atlasgit_lib::git::graph::{get_commit_details, get_graph};
 use atlasgit_lib::git::repository::{get_repo_snapshot, get_repo_summary, validate_repo};
 use atlasgit_lib::git::runner::{GitRunner, RunOptions};
 use atlasgit_lib::git::staging::{create_commit, stage_paths, unstage_paths};
@@ -15,20 +17,46 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn temp_repo(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("atlasgit-rust-test-{}-{}", label, new_id("").replace(':', "-")));
+    let dir = std::env::temp_dir().join(format!(
+        "atlasgit-rust-test-{}-{}",
+        label,
+        new_id("").replace(':', "-")
+    ));
     fs::create_dir_all(&dir).unwrap();
     let runner = GitRunner::new("git");
     let opts = RunOptions::default();
-    runner.run(dir.to_str().unwrap(), &["init", "-b", "main"], &opts).unwrap();
-    runner.run(dir.to_str().unwrap(), &["config", "user.name", "Atlas Tester"], &opts).unwrap();
-    runner.run(dir.to_str().unwrap(), &["config", "user.email", "tester@example.test"], &opts).unwrap();
-    runner.run(dir.to_str().unwrap(), &["config", "core.autocrlf", "false"], &opts).unwrap();
+    runner
+        .run(dir.to_str().unwrap(), &["init", "-b", "main"], &opts)
+        .unwrap();
+    runner
+        .run(
+            dir.to_str().unwrap(),
+            &["config", "user.name", "Atlas Tester"],
+            &opts,
+        )
+        .unwrap();
+    runner
+        .run(
+            dir.to_str().unwrap(),
+            &["config", "user.email", "tester@example.test"],
+            &opts,
+        )
+        .unwrap();
+    runner
+        .run(
+            dir.to_str().unwrap(),
+            &["config", "core.autocrlf", "false"],
+            &opts,
+        )
+        .unwrap();
     dir
 }
 
 fn commit_all(runner: &GitRunner, dir: &Path, message: &str) -> String {
     let p = dir.to_str().unwrap();
-    runner.run(p, &["add", "-A"], &RunOptions::default()).unwrap();
+    runner
+        .run(p, &["add", "-A"], &RunOptions::default())
+        .unwrap();
     let opts = json!({ "message": message });
     let (sha, _) = create_commit(runner, p, &opts).unwrap();
     sha
@@ -47,13 +75,26 @@ fn diff_parser_and_partial_patch_roundtrip() {
     assert_eq!(f.deletions, 1);
 
     // Forward partial patch with only the added line selected keeps the deletion as context.
-    let line_indices: Vec<usize> = f.hunks[0].lines.iter().filter(|l| l.kind == "add" || l.kind == "context").map(|l| l.line_index).collect();
+    let line_indices: Vec<usize> = f.hunks[0]
+        .lines
+        .iter()
+        .filter(|l| l.kind == "add" || l.kind == "context")
+        .map(|l| l.line_index)
+        .collect();
     let forward = build_partial_patch(f, 0, Some(line_indices.clone()), false);
     assert!(forward.contains("+new line"));
-    assert!(forward.contains(" old line"), "unselected deletion must become context: {forward}");
+    assert!(
+        forward.contains(" old line"),
+        "unselected deletion must become context: {forward}"
+    );
 
     // Reverse partial patch with only the addition deselected keeps it as context.
-    let reverse_indices: Vec<usize> = f.hunks[0].lines.iter().filter(|l| l.kind != "add").map(|l| l.line_index).collect();
+    let reverse_indices: Vec<usize> = f.hunks[0]
+        .lines
+        .iter()
+        .filter(|l| l.kind != "add")
+        .map(|l| l.line_index)
+        .collect();
     let reverse = build_partial_patch(f, 0, Some(reverse_indices), true);
     assert!(reverse.contains(" new line"), "reverse context: {reverse}");
     assert!(reverse.contains("-old line"));
@@ -100,9 +141,14 @@ fn ai_secret_redaction() {
 fn vault_dpapi_roundtrip_and_store_preferences() {
     let store = std::sync::Arc::new(std::sync::Mutex::new(Store::open(":memory:").unwrap()));
     let vault = atlasgit_lib::services::vault::Vault::new(store.clone());
-    vault.set("test:secret", "super-secret-value", "hint").unwrap();
+    vault
+        .set("test:secret", "super-secret-value", "hint")
+        .unwrap();
     assert!(vault.has("test:secret"));
-    assert_eq!(vault.get("test:secret").unwrap().as_deref(), Some("super-secret-value"));
+    assert_eq!(
+        vault.get("test:secret").unwrap().as_deref(),
+        Some("super-secret-value")
+    );
     vault.delete("test:secret");
     assert!(!vault.has("test:secret"));
 
@@ -125,7 +171,10 @@ fn vault_dpapi_roundtrip_and_store_preferences() {
 fn store_upgrade_backs_up_and_preserves_ai_providers_tokens_and_preferences() {
     use std::sync::{Arc, Mutex};
 
-    let dir = std::env::temp_dir().join(format!("atlasgit-upgrade-test-{}", new_id("").replace(':', "-")));
+    let dir = std::env::temp_dir().join(format!(
+        "atlasgit-upgrade-test-{}",
+        new_id("").replace(':', "-")
+    ));
     fs::create_dir_all(&dir).unwrap();
     let db_path = dir.join("atlasgit.db");
     let db_str = db_path.to_str().unwrap().to_string();
@@ -151,12 +200,19 @@ fn store_upgrade_backs_up_and_preserves_ai_providers_tokens_and_preferences() {
         prefs["ai"]["featureProviders"] = json!({ "explain": "ai:provider:upgrade-check" });
         st.save_preferences(&profile_id, &prefs).unwrap();
         st.save_ai_provider(&provider).unwrap();
-        st.save_provider_config(&json!({ "id": "github", "connected": true, "login": "tester" })).unwrap();
+        st.save_provider_config(&json!({ "id": "github", "connected": true, "login": "tester" }))
+            .unwrap();
         // Simulate a database last written by the previous release (1.6.0).
         st.set_meta("appVersion", "1.6.0").unwrap();
     }
     let vault = atlasgit_lib::services::vault::Vault::new(store.clone());
-    vault.set("ai:provider:upgrade-check:key", "sk-upgrade-secret-token-12345", "sk-u…2345").unwrap();
+    vault
+        .set(
+            "ai:provider:upgrade-check:key",
+            "sk-upgrade-secret-token-12345",
+            "sk-u…2345",
+        )
+        .unwrap();
     drop(vault);
     drop(store);
 
@@ -164,28 +220,52 @@ fn store_upgrade_backs_up_and_preserves_ai_providers_tokens_and_preferences() {
     let reopened = Store::open(&db_str).unwrap();
     let backup = dir.join(atlasgit_lib::store::PRE_UPGRADE_BACKUP_FILE);
     assert!(backup.exists(), "pre-upgrade backup should exist");
-    assert!(fs::metadata(&backup).unwrap().len() > 0, "pre-upgrade backup should not be empty");
+    assert!(
+        fs::metadata(&backup).unwrap().len() > 0,
+        "pre-upgrade backup should not be empty"
+    );
     {
         let conn = rusqlite::Connection::open(&backup).unwrap();
         let backup_providers: i64 = conn
-            .query_row("SELECT COUNT(*) FROM ai_providers WHERE id = ?1", [provider["id"].as_str().unwrap()], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM ai_providers WHERE id = ?1",
+                [provider["id"].as_str().unwrap()],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(backup_providers, 1, "backup must contain the configured AI provider");
+        assert_eq!(
+            backup_providers, 1,
+            "backup must contain the configured AI provider"
+        );
     }
 
-    assert_eq!(reopened.get_meta("appVersion").unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        reopened.get_meta("appVersion").unwrap().as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
     let reloaded_providers = reopened.list_ai_providers().unwrap();
-    assert!(reloaded_providers.iter().any(|p| p["id"] == provider["id"] && p["model"] == "model-x"));
+    assert!(reloaded_providers
+        .iter()
+        .any(|p| p["id"] == provider["id"] && p["model"] == "model-x"));
     let cfg = reopened.get_provider_config("github").unwrap().unwrap();
     assert_eq!(cfg["connected"], true);
     let prefs = reopened.get_preferences(&profile_id).unwrap();
     assert_eq!(prefs["ai"]["enabled"], true);
     assert_eq!(prefs["ai"]["activeProviderId"], "ai:provider:upgrade-check");
-    assert_eq!(prefs["ai"]["featureProviders"]["explain"], "ai:provider:upgrade-check");
+    assert_eq!(
+        prefs["ai"]["featureProviders"]["explain"],
+        "ai:provider:upgrade-check"
+    );
 
     let reopened_arc = Arc::new(Mutex::new(reopened));
     let vault2 = atlasgit_lib::services::vault::Vault::new(reopened_arc.clone());
-    assert_eq!(vault2.get("ai:provider:upgrade-check:key").unwrap().as_deref(), Some("sk-upgrade-secret-token-12345"));
+    assert_eq!(
+        vault2
+            .get("ai:provider:upgrade-check:key")
+            .unwrap()
+            .as_deref(),
+        Some("sk-upgrade-secret-token-12345")
+    );
     drop(vault2);
     drop(reopened_arc);
     let _ = fs::remove_dir_all(&dir);
@@ -223,7 +303,11 @@ fn git_snapshot_stage_commit_graph_and_diff() {
     let commits = graph["commits"].as_array().unwrap();
     assert_eq!(commits.len(), 2);
     assert_eq!(commits[0]["subject"], "feat: add notes");
-    assert!(commits[0]["decorations"].as_array().unwrap().iter().any(|d| d["type"] == "head" && d["name"] == "main"));
+    assert!(commits[0]["decorations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["type"] == "head" && d["name"] == "main"));
     assert!(commits[0]["isHead"].as_bool() == Some(true));
     let head_sha = commits[0]["sha"].as_str().unwrap().to_string();
     let details = get_commit_details(&runner, p, &head_sha).unwrap();
@@ -251,7 +335,10 @@ fn stage_and_unstage_batch_large_path_lists_below_windows_command_line_limit() {
         paths.push(rel);
     }
     let total_chars: usize = paths.iter().map(|s| s.len() + 1).sum();
-    assert!(total_chars > 40_000, "test paths must exceed the Windows command-line limit, got {total_chars}");
+    assert!(
+        total_chars > 40_000,
+        "test paths must exceed the Windows command-line limit, got {total_chars}"
+    );
 
     stage_paths(&runner, p, &paths).unwrap();
     let staged = get_repo_snapshot(&runner, p, None).unwrap();
@@ -276,11 +363,28 @@ fn repo_summary_and_known_repo_refresh_report_actionable_counts() {
     commit_all(&runner, &dir, "chore: initial commit");
 
     // Add a local bare remote and push so upstream/ahead metadata is real.
-    let remote_dir = std::env::temp_dir().join(format!("atlasgit-rust-remote-{}", new_id("").replace(':', "-")));
+    let remote_dir = std::env::temp_dir().join(format!(
+        "atlasgit-rust-remote-{}",
+        new_id("").replace(':', "-")
+    ));
     fs::create_dir_all(&remote_dir).unwrap();
-    runner.run(remote_dir.to_str().unwrap(), &["init", "--bare"], &RunOptions::default()).unwrap();
-    runner.run(p, &["remote", "add", "origin", remote_dir.to_str().unwrap()], &RunOptions::default()).unwrap();
-    runner.run(p, &["push", "-u", "origin", "main"], &RunOptions::default()).unwrap();
+    runner
+        .run(
+            remote_dir.to_str().unwrap(),
+            &["init", "--bare"],
+            &RunOptions::default(),
+        )
+        .unwrap();
+    runner
+        .run(
+            p,
+            &["remote", "add", "origin", remote_dir.to_str().unwrap()],
+            &RunOptions::default(),
+        )
+        .unwrap();
+    runner
+        .run(p, &["push", "-u", "origin", "main"], &RunOptions::default())
+        .unwrap();
 
     let (_valid, clean) = get_repo_summary(&runner, p).unwrap();
     assert_eq!(clean["dirty"], false);
@@ -297,7 +401,9 @@ fn repo_summary_and_known_repo_refresh_report_actionable_counts() {
 
     // One staged new file, one unstaged modification, one untracked file.
     fs::write(dir.join("staged.txt"), "staged\n").unwrap();
-    runner.run(p, &["add", "staged.txt"], &RunOptions::default()).unwrap();
+    runner
+        .run(p, &["add", "staged.txt"], &RunOptions::default())
+        .unwrap();
     fs::write(dir.join("README.md"), "# Test\nchanged\n").unwrap();
     fs::write(dir.join("untracked.txt"), "new\n").unwrap();
     let (_valid, dirty) = get_repo_summary(&runner, p).unwrap();
@@ -319,11 +425,20 @@ fn repo_summary_and_known_repo_refresh_report_actionable_counts() {
     let store = std::sync::Arc::new(std::sync::Mutex::new(Store::open(":memory:").unwrap()));
     {
         let st = store.lock().unwrap();
-        st.touch_known_repo(p, &json!({ "name": "summary", "bookmark": true })).unwrap();
+        st.touch_known_repo(p, &json!({ "name": "summary", "bookmark": true }))
+            .unwrap();
     }
     let engine = GitEngine::new_headless(store.clone());
     let list = engine.refresh_known_repos(&[]).unwrap();
-    let entry = list.iter().find(|r| r["path"].as_str().map(|s| s.ends_with(dir.file_name().unwrap().to_str().unwrap())).unwrap_or(false)).unwrap_or_else(|| panic!("known repo entry missing from {list:?}"));
+    let entry = list
+        .iter()
+        .find(|r| {
+            r["path"]
+                .as_str()
+                .map(|s| s.ends_with(dir.file_name().unwrap().to_str().unwrap()))
+                .unwrap_or(false)
+        })
+        .unwrap_or_else(|| panic!("known repo entry missing from {list:?}"));
     assert_eq!(entry["dirty"], false);
     assert_eq!(entry["ahead"], 1);
     assert_eq!(entry["hasRemote"], true);
@@ -354,18 +469,27 @@ fn git_merge_conflict_resolution_flow() {
     let snap = get_repo_snapshot(&runner, p, None).unwrap();
     assert_eq!(snap["operation"]["kind"], "merge");
     assert_eq!(snap["operation"]["conflicts"].as_array().unwrap().len(), 1);
-    let conflict_path = snap["operation"]["conflicts"][0].as_str().unwrap().to_string();
+    let conflict_path = snap["operation"]["conflicts"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_eq!(conflict_path, "value.txt");
 
     // Resolve with incoming content and mark resolved.
-    atlasgit_lib::git::conflict::resolve_conflict(&runner, p, "value.txt", "incoming\n", true).unwrap();
+    atlasgit_lib::git::conflict::resolve_conflict(&runner, p, "value.txt", "incoming\n", true)
+        .unwrap();
     let snap2 = get_repo_snapshot(&runner, p, None).unwrap();
     assert_eq!(snap2["operation"]["conflicts"].as_array().unwrap().len(), 0);
     atlasgit_lib::git::branching::continue_operation(&runner, p, Some("merge"), None).unwrap();
     let snap3 = get_repo_snapshot(&runner, p, None).unwrap();
     assert!(snap3["operation"]["kind"].is_null());
-    assert_eq!(fs::read_to_string(dir.join("value.txt")).unwrap(), "incoming\n");
+    assert_eq!(
+        fs::read_to_string(dir.join("value.txt")).unwrap(),
+        "incoming\n"
+    );
     let valid = validate_repo(&runner, p).unwrap();
-    assert!(valid.path.ends_with(dir.file_name().unwrap().to_str().unwrap()));
+    assert!(valid
+        .path
+        .ends_with(dir.file_name().unwrap().to_str().unwrap()));
     let _ = fs::remove_dir_all(&dir);
 }

@@ -22,7 +22,11 @@ const MAX_DETAIL_CHARS: usize = 4000;
 const MAX_TEXT_CHARS: usize = 600;
 
 fn clamp_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max { s.to_string() } else { s.chars().take(max).collect() }
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars().take(max).collect()
+    }
 }
 
 impl Logger {
@@ -34,9 +38,28 @@ impl Logger {
 
     /// Test/headless constructor: events are written to the log file only.
     pub fn new_headless(logs_dir: &str) -> Self {
-        let _ = fs::create_dir_all(logs_dir);
+        let dir = std::path::Path::new(logs_dir);
+        let _ = fs::create_dir_all(dir);
+        crate::fsperm::harden_private_dir(dir);
         let file_path = PathBuf::from(logs_dir).join("atlasgit.log");
-        Logger { entries: Mutex::new(Vec::new()), file_path, app: None, extended: AtomicBool::new(false) }
+        crate::fsperm::harden_private_file(&file_path);
+        Logger {
+            entries: Mutex::new(Vec::new()),
+            file_path,
+            app: None,
+            extended: AtomicBool::new(false),
+        }
+    }
+
+    fn open_log_append(path: &PathBuf) -> std::io::Result<std::fs::File> {
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(path)
     }
 
     pub fn set_extended(&self, extended: bool) {
@@ -48,8 +71,12 @@ impl Logger {
     }
 
     fn rotate_if_needed(&self) {
-        let too_big = fs::metadata(&self.file_path).map(|m| m.len() >= MAX_LOG_BYTES).unwrap_or(false);
-        if !too_big { return; }
+        let too_big = fs::metadata(&self.file_path)
+            .map(|m| m.len() >= MAX_LOG_BYTES)
+            .unwrap_or(false);
+        if !too_big {
+            return;
+        }
         let rotated = self.file_path.with_extension("log.1");
         let _ = fs::remove_file(&rotated);
         let _ = fs::rename(&self.file_path, &rotated);
@@ -72,12 +99,16 @@ impl Logger {
             level.to_uppercase(),
             scope,
             message,
-            detail.as_deref().map(|d| format!(" — {}", d.replace('\n', " | "))).unwrap_or_default()
+            detail
+                .as_deref()
+                .map(|d| format!(" — {}", d.replace('\n', " | ")))
+                .unwrap_or_default()
         );
         self.rotate_if_needed();
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.file_path) {
+        if let Ok(mut f) = Self::open_log_append(&self.file_path) {
             let _ = f.write_all(line.as_bytes());
         }
+        crate::fsperm::harden_private_file(&self.file_path);
         {
             let mut entries = self.entries.lock().unwrap();
             entries.push(entry.clone());
@@ -110,10 +141,15 @@ impl Logger {
                 if let Ok(data) = fs::read(&self.file_path) {
                     let start = data.len().saturating_sub(keep);
                     // Start at a line boundary.
-                    let start = data[start..].iter().position(|b| *b == b'\n').map(|p| start + p + 1).unwrap_or(data.len());
+                    let start = data[start..]
+                        .iter()
+                        .position(|b| *b == b'\n')
+                        .map(|p| start + p + 1)
+                        .unwrap_or(data.len());
                     if fs::write(&self.file_path, &data[start..]).is_ok() {
                         bytes += start as u64;
                     }
+                    crate::fsperm::harden_private_file(&self.file_path);
                 }
             }
         }
@@ -139,6 +175,7 @@ impl Logger {
     pub fn clear(&self) {
         self.entries.lock().unwrap().clear();
         let _ = fs::write(&self.file_path, "");
+        crate::fsperm::harden_private_file(&self.file_path);
     }
 
     pub fn export_diagnostics(&self, path: &str, extra: Value) -> Result<(), String> {
@@ -149,7 +186,10 @@ impl Logger {
             "info": extra,
             "logs": logs
         });
-        fs::write(path, serde_json::to_string_pretty(&data).unwrap_or_else(|_| data.to_string()))
-            .map_err(|e| format!("Could not write diagnostics file: {e}"))
+        fs::write(
+            path,
+            serde_json::to_string_pretty(&data).unwrap_or_else(|_| data.to_string()),
+        )
+        .map_err(|e| format!("Could not write diagnostics file: {e}"))
     }
 }

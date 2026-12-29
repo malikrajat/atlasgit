@@ -25,6 +25,9 @@ const RadarPage = lazy(() => import('./pages/RadarPage').then((m) => ({ default:
 const PullRequestsPage = lazy(() => import('./pages/PullRequestsPages').then((m) => ({ default: m.PullRequestsPage })));
 const IssuesPage = lazy(() => import('./pages/PullRequestsPages').then((m) => ({ default: m.IssuesPage })));
 const RepoManagementPage = lazy(() => import('./pages/RepoManagementPage').then((m) => ({ default: m.RepoManagementPage })));
+const RepoGroupsPage = lazy(() => import('./pages/RepoGroupsPage').then((m) => ({ default: m.RepoGroupsPage })));
+const RemoteRepoPage = lazy(() => import('./pages/RemoteRepoPage').then((m) => ({ default: m.RemoteRepoPage })));
+const GithubHubPage = lazy(() => import('./pages/GithubHubPage').then((m) => ({ default: m.GithubHubPage })));
 const TeamPage = lazy(() => import('./pages/TeamPage').then((m) => ({ default: m.TeamPage })));
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 
@@ -73,7 +76,6 @@ export function App() {
           overlapRef.current = { key, at: now };
           void api.team.invoke('checkOverlaps', { branch: snap.head.branch, modifiedFiles: files }).then((list) => {
             if (!Array.isArray(list) || list.length === 0) return;
-            const first = list[0];
             const others = list.map((o) => `${o.activity.userName ?? 'Teammate'} (${o.activity.branch}${o.overlapFiles.length ? `: ${o.overlapFiles.slice(0, 4).join(', ')}` : ''})`).join('; ');
             useApp.getState().toast('warning', 'Possible conflict with teammate activity', `${others}. Coordinate before merging or pushing to ${snap.head.branch}.`);
           }).catch(() => undefined);
@@ -277,6 +279,9 @@ export function App() {
           {activeTab?.kind === 'pull-requests' && <PullRequestsPage tab={activeTab} />}
           {activeTab?.kind === 'issues' && <IssuesPage tab={activeTab} />}
           {activeTab?.kind === 'repo-management' && <RepoManagementPage tab={activeTab} />}
+          {activeTab?.kind === 'repo-groups' && <RepoGroupsPage tab={activeTab} />}
+          {activeTab?.kind === 'remote-repo' && <RemoteRepoPage tab={activeTab} />}
+          {activeTab?.kind === 'github-hub' && <GithubHubPage />}
           {activeTab?.kind === 'team' && <TeamPage />}
           {(activeTab?.kind === 'release-notes' || activeTab?.kind === 'about') && <AboutPage tab={activeTab} />}
           {activeTab?.kind === 'settings' && <StartPage />}

@@ -1,7 +1,28 @@
 import { useState } from 'react';
 import {
-  BookOpen, Boxes, Check, Download, ExternalLink, FileText, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, Heart, Info, KeyRound,
-  Layers, Radar, Settings, Shield, Sparkles, Terminal, Users, Zap, RefreshCw, Mail, Briefcase, MessageSquare, Send, Copy,
+  BookOpen,
+  Download,
+  ExternalLink,
+  FileText,
+  FolderGit2,
+  GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
+  Heart,
+  Info,
+  Layers,
+  Radar,
+  Settings,
+  Shield,
+  Sparkles,
+  Users,
+  Zap,
+  RefreshCw,
+  Mail,
+  Briefcase,
+  MessageSquare,
+  Send,
+  Copy,
 } from 'lucide-react';
 import { useApp } from '../store';
 import type { TabState } from '../../shared/types';
@@ -138,6 +159,23 @@ export function AboutPage({ tab }: { tab: TabState }) {
             {s.updateInfo?.available && s.updateDismissed && <button className="btn primary" onClick={() => { useApp.setState({ updateDismissed: false, updateState: { phase: 'available' } }); }}><Download size={14} /> Update to v{s.updateInfo.latestVersion}</button>}
             <button className="btn" onClick={() => s.setPreferencesOpen(true, 'Logs & Support')}><FileText size={14} /> {t('Diagnostics')}</button>
             <button className="btn primary" onClick={() => s.setPreferencesOpen(true, 'General')}><Settings size={14} /> {t('Preferences')}</button>
+          </div>
+        </div>
+
+        <div className="card sponsor-banner u-mb-16">
+          <div className="row u-gap-12 u-ai-flex-start u-wrap-wrap">
+            <span className="sponsor-heart lg"><Heart size={22} fill="currentColor" /></span>
+            <div className="grow u-min-w-260">
+              <h3 className="u-m-0 u-fs-16">AtlasGit is free for everyone — maintained by one independent developer</h3>
+              <p className="u-fs-12-5 u-color-text-2 u-lh-1-6 u-mt-6 u-mb-8">
+                There is no subscription, trial, account or paywall anywhere in AtlasGit. Every feature, fix, installer and update is written by hand and shared freely. If AtlasGit saves you time at work, please consider sponsoring its maintenance — your support helps keep the Windows and Linux builds coming and goes toward a Mac build machine so macOS can be supported too.
+              </p>
+              <div className="row wrap u-gap-8">
+                <button className="btn sponsor-btn" onClick={() => openUrl('https://github.com/sponsors/malikrajat')}><Heart size={14} /> Sponsor on GitHub</button>
+                <button className="mini-btn" title="https://github.com/sponsors/malikrajat" onClick={() => { void window.atlas.app.clipboardWrite('https://github.com/sponsors/malikrajat').then(() => s.toast('success', 'Sponsor link copied', 'https://github.com/sponsors/malikrajat')); }}><Copy size={12} /> Copy sponsor link</button>
+              </div>
+              <div className="field-hint u-mt-8">Not able to sponsor right now? Starring the repository, sharing AtlasGit with a teammate or reporting a bug also helps a lot. Thank you for being here.</div>
+            </div>
           </div>
         </div>
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info, X } from 'lucide-react';
 import { useApp } from '../store';
 import { runToastAction } from '../actions';
-import { Modal } from './ui';
 import { t } from '../i18n';
 
 type Values = Record<string, string | number | boolean>;

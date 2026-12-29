@@ -28,12 +28,22 @@ impl Req {
 
     pub fn header(&self, name: &str) -> String {
         let lower = name.to_lowercase();
-        self.headers.iter().find(|(k, _)| *k == lower).map(|(_, v)| v.clone()).unwrap_or_default()
+        self.headers
+            .iter()
+            .find(|(k, _)| *k == lower)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
     }
 
     pub fn body_text(&self) -> String {
-        self.json()["messages"].as_array()
-            .map(|a| a.iter().map(|m| m["content"].as_str().unwrap_or("")).collect::<Vec<_>>().join("\n"))
+        self.json()["messages"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|m| m["content"].as_str().unwrap_or(""))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
             .unwrap_or_else(|| self.body.clone())
     }
 }
@@ -49,7 +59,9 @@ fn decode_chunked(initial: &[u8], stream: &mut TcpStream) -> Vec<u8> {
     let mut tmp = [0u8; 4096];
     loop {
         let line_end = loop {
-            if let Some(p) = find_subslice(&data[pos..], b"\r\n") { break pos + p; }
+            if let Some(p) = find_subslice(&data[pos..], b"\r\n") {
+                break pos + p;
+            }
             match stream.read(&mut tmp) {
                 Ok(0) => return out,
                 Ok(n) => data.extend_from_slice(&tmp[..n]),
@@ -57,9 +69,13 @@ fn decode_chunked(initial: &[u8], stream: &mut TcpStream) -> Vec<u8> {
             }
         };
         let size_line = String::from_utf8_lossy(&data[pos..line_end]).to_string();
-        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0").trim(), 16).unwrap_or(0);
+        let size =
+            usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0").trim(), 16)
+                .unwrap_or(0);
         pos = line_end + 2;
-        if size == 0 { break; }
+        if size == 0 {
+            break;
+        }
         while data.len() < pos + size + 2 {
             match stream.read(&mut tmp) {
                 Ok(0) => return out,
@@ -78,13 +94,18 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
     let mut tmp = [0u8; 4096];
     let header_end;
     loop {
-        if let Some(pos) = find_subslice(&buf, b"\r\n\r\n") { header_end = pos; break; }
+        if let Some(pos) = find_subslice(&buf, b"\r\n\r\n") {
+            header_end = pos;
+            break;
+        }
         match stream.read(&mut tmp) {
             Ok(0) => return None,
             Ok(n) => buf.extend_from_slice(&tmp[..n]),
             Err(_) => return None,
         }
-        if buf.len() > 4 * 1024 * 1024 { return None; }
+        if buf.len() > 4 * 1024 * 1024 {
+            return None;
+        }
     }
     let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
     let mut lines = head.split("\r\n");
@@ -101,8 +122,12 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
     let mut content_length = 0usize;
     let mut chunked = false;
     for (k, v) in &headers {
-        if k == "content-length" { content_length = v.parse().unwrap_or(0); }
-        if k == "transfer-encoding" && v.to_lowercase().contains("chunked") { chunked = true; }
+        if k == "content-length" {
+            content_length = v.parse().unwrap_or(0);
+        }
+        if k == "transfer-encoding" && v.to_lowercase().contains("chunked") {
+            chunked = true;
+        }
     }
     let mut body_bytes: Vec<u8> = buf[header_end + 4..].to_vec();
     if chunked {
@@ -117,7 +142,12 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
         }
         body_bytes.truncate(content_length);
     }
-    Some(Req { method, path, headers, body: String::from_utf8_lossy(&body_bytes).to_string() })
+    Some(Req {
+        method,
+        path,
+        headers,
+        body: String::from_utf8_lossy(&body_bytes).to_string(),
+    })
 }
 
 /// Minimal HTTP/1.1 mock server on 127.0.0.1 with an ephemeral port. Each accepted connection is
@@ -135,7 +165,9 @@ impl MockServer {
         F: Fn(&Req) -> (u16, String) + Send + Sync + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
-        listener.set_nonblocking(true).expect("nonblocking listener");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking listener");
         let addr = listener.local_addr().unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -158,23 +190,38 @@ impl MockServer {
                             reqs.lock().unwrap().push(r);
                         }
                         let reason = match status {
-                            200 => "OK", 201 => "Created", 204 => "No Content", 400 => "Bad Request", 401 => "Unauthorized",
-                            403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 422 => "Unprocessable Entity",
-                            500 => "Internal Server Error", _ => "OK",
+                            200 => "OK",
+                            201 => "Created",
+                            204 => "No Content",
+                            400 => "Bad Request",
+                            401 => "Unauthorized",
+                            403 => "Forbidden",
+                            404 => "Not Found",
+                            409 => "Conflict",
+                            422 => "Unprocessable Entity",
+                            500 => "Internal Server Error",
+                            _ => "OK",
                         };
                         let resp = format!(
                             "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.as_bytes().len()
+                            body.len()
                         );
                         let _ = stream.write_all(resp.as_bytes());
                         let _ = stream.flush();
                     }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(4)),
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(4))
+                    }
                     Err(_) => thread::sleep(Duration::from_millis(4)),
                 }
             }
         });
-        MockServer { addr, requests, stop, join: Some(join) }
+        MockServer {
+            addr,
+            requests,
+            stop,
+            join: Some(join),
+        }
     }
 
     /// Full URL for a path that starts with `/`.
@@ -183,11 +230,22 @@ impl MockServer {
     }
 
     pub fn count(&self, method: &str, path_suffix: &str) -> usize {
-        self.requests.lock().unwrap().iter().filter(|r| r.method == method && r.path.ends_with(path_suffix)).count()
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == method && r.path.ends_with(path_suffix))
+            .count()
     }
 
     pub fn requests_matching(&self, method: &str, path_fragment: &str) -> Vec<Req> {
-        self.requests.lock().unwrap().iter().filter(|r| r.method == method && r.path.contains(path_fragment)).cloned().collect()
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == method && r.path.contains(path_fragment))
+            .cloned()
+            .collect()
     }
 }
 
@@ -209,30 +267,56 @@ pub fn ai_chat_response(content: &str) -> String {
 }
 
 pub fn temp_repo(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("atlasgit-it-{}-{}", label, new_id("").replace(':', "-")));
+    let dir = std::env::temp_dir().join(format!(
+        "atlasgit-it-{}-{}",
+        label,
+        new_id("").replace(':', "-")
+    ));
     fs::create_dir_all(&dir).unwrap();
     let runner = GitRunner::new("git");
     let p = dir.to_str().unwrap();
     let opts = RunOptions::default();
     runner.run(p, &["init", "-b", "main"], &opts).unwrap();
-    runner.run(p, &["config", "user.name", "Atlas Tester"], &opts).unwrap();
-    runner.run(p, &["config", "user.email", "tester@example.test"], &opts).unwrap();
-    runner.run(p, &["config", "core.autocrlf", "false"], &opts).unwrap();
-    runner.run(p, &["config", "commit.gpgsign", "false"], &opts).unwrap();
+    runner
+        .run(p, &["config", "user.name", "Atlas Tester"], &opts)
+        .unwrap();
+    runner
+        .run(p, &["config", "user.email", "tester@example.test"], &opts)
+        .unwrap();
+    runner
+        .run(p, &["config", "core.autocrlf", "false"], &opts)
+        .unwrap();
+    runner
+        .run(p, &["config", "commit.gpgsign", "false"], &opts)
+        .unwrap();
     dir
 }
 
-pub fn commit_file(runner: &GitRunner, dir: &Path, file: &str, content: &str, message: &str) -> String {
+pub fn commit_file(
+    runner: &GitRunner,
+    dir: &Path,
+    file: &str,
+    content: &str,
+    message: &str,
+) -> String {
     fs::write(dir.join(file), content).unwrap();
     let p = dir.to_str().unwrap();
     let opts = RunOptions::default();
     runner.run(p, &["add", "-A"], &opts).unwrap();
     runner.run(p, &["commit", "-m", message], &opts).unwrap();
-    runner.text(p, &["rev-parse", "HEAD"], &opts).unwrap().trim().to_string()
+    runner
+        .text(p, &["rev-parse", "HEAD"], &opts)
+        .unwrap()
+        .trim()
+        .to_string()
 }
 
 pub fn git_text(runner: &GitRunner, dir: &Path, args: &[&str]) -> String {
-    runner.text(dir.to_str().unwrap(), args, &RunOptions::default()).unwrap().trim().to_string()
+    runner
+        .text(dir.to_str().unwrap(), args, &RunOptions::default())
+        .unwrap()
+        .trim()
+        .to_string()
 }
 
 /// Locate a helper test binary (declared with `harness = false` in Cargo.toml) that cargo built into
@@ -240,21 +324,34 @@ pub fn git_text(runner: &GitRunner, dir: &Path, args: &[&str]) -> String {
 pub fn find_test_helper(prefix: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("current test exe");
     let dir = exe.parent().expect("deps dir");
-    let mut found: Vec<PathBuf> = fs::read_dir(dir).expect("read deps dir").filter_map(|e| e.ok()).map(|e| e.path())
+    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("read deps dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
         .filter(|p| {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            p.is_file() && name.starts_with(prefix) && (name.ends_with(".exe") || !name.contains('.'))
+            p.is_file()
+                && name.starts_with(prefix)
+                && (name.ends_with(".exe") || !name.contains('.'))
         })
         .collect();
     found.sort();
-    found.pop().unwrap_or_else(|| panic!("{prefix} helper binary should be built by cargo test; declare [[test]] in Cargo.toml"))
+    found.pop().unwrap_or_else(|| {
+        panic!(
+            "{prefix} helper binary should be built by cargo test; declare [[test]] in Cargo.toml"
+        )
+    })
 }
 
 pub fn wait_until<F: FnMut() -> bool>(timeout_ms: u64, mut condition: F) -> bool {
     let start = std::time::Instant::now();
     loop {
-        if condition() { return true; }
-        if start.elapsed().as_millis() as u64 > timeout_ms { return false; }
+        if condition() {
+            return true;
+        }
+        if start.elapsed().as_millis() as u64 > timeout_ms {
+            return false;
+        }
         thread::sleep(Duration::from_millis(40));
     }
 }

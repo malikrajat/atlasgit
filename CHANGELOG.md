@@ -3,6 +3,19 @@
 All notable changes to atlasgit are documented in this file. The in-app
 **About → Release history** section renders the same release entries.
 
+## v2.0.0 — 2026-12-26
+**Major release: GitHub & Bitbucket workspace, remote repository browser, folder import, repinned navigation and Sponsor support**
+
+- Added a full GitHub Hub with Notifications inbox, Organizations/teams/roles/audit/SSO-SCIM views, Gists, Sponsors, Copilot billing/seats and Marketplace/GitHub Apps management.
+- Added a remote repository browser for GitHub, GitLab, Bitbucket and Azure DevOps: explore code, branches, tags, releases, commits, README, contributors, insights, wiki, discussions, projects, Actions/CI, packages, security alerts and repository administration without cloning.
+- Expanded Pull Requests and Issues with advanced filters and saved searches, pagination and sorting, full PR diffs with inline review comments, threads, pending reviews, reactions, timeline, checks and merge queue, metadata pickers (teams, labels, milestones, projects, linked issues), issue sub-tasks/dependencies, Markdown composer/viewer and offline export/import snapshots.
+- Added Bitbucket Cloud and Bitbucket Data Center workspace panels for pipelines, downloads, access keys, branch restrictions, pull-request tasks and default reviewers, plus provider write auditing and an offline write queue that retries when connectivity returns.
+- Added Import Folder: recursively scan a master folder for real Git repositories, review and bulk-import selected projects, and optionally create or assign a repo group without opening tabs.
+- Added a dedicated Repo Groups page and pinned navigation: Start stays pinned first, Repositories and Repo Groups are pinned by default, optional single reusable repository tab mode, Close Repository Tabs and an all-tabs switcher configurable on the Start page and in Preferences.
+- Refreshed the Start page and visuals with a new hero/goal layout, theme preview cards (Midnight, Daylight, Custom), font family presets, a 12–20 px reading-size control, a blue/amber brand palette and a 14 px default font.
+- Added Sponsor support throughout: Sponsor buttons in the title bar, Help menu, command palette, Start page card, About page and Preferences, copy-link actions, README badges and Sponsor section, `.github/FUNDING.yml`, sponsor notes in release metadata/docs and a GitHub Hub Sponsors viewer.
+- Added provider activity auditing and offline queue management in Preferences ▸ Integrations, with expanded Rust mock-server coverage for GitHub Actions/CI, remote repositories, security/collaboration and Bitbucket Cloud/Data Center.
+
 ## v1.17.0 — 2026-12-25
 **Repository-scoped pull requests and easier PR creation**
 

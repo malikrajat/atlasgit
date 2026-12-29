@@ -1,25 +1,75 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, CircleDot, Cloud, Command,
-  Download, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Info, Layers, PanelLeft, PanelLeftClose,
-  PanelRight, PanelRightClose, Plus, RefreshCw, Search, SlidersHorizontal, SquareTerminal, Tag, Upload, Zap, FolderOpen, Copy,
-  CirclePlus, Rocket, Users, History as HistoryIcon, ListTree, FileDiff, Maximize2, RotateCcw, GitFork, MousePointerClick, Pencil, Sparkles,
+  Archive,
+  ArchiveRestore,
+  ArrowUp,
+  ArrowUpToLine,
+  Check,
+  ChevronDown,
+  Cloud,
+  Command,
+  Download,
+  FolderGit2,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Info,
+  Layers,
+  PanelLeft,
+  PanelLeftClose,
+  PanelRight,
+  PanelRightClose,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  SquareTerminal,
+  Tag,
+  Upload,
+  Zap,
+  FolderOpen,
+  CirclePlus,
+  RotateCcw,
+  GitFork,
+  Pencil,
+  Sparkles,
   ExternalLink,
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
-import type { BranchInfo, RepoSnapshot, TabState } from '../../shared/types';
+import type { RepoSnapshot, TabState } from '../../shared/types';
 import { GRAPH_PALETTE } from '../../shared/graph';
 import { repoWebLinkFromRemotes } from '../../shared/repoUrl';
-import { colorForSeed, relativeTime } from '../utils/format';
+import { colorForSeed } from '../utils/format';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import {
-  addRemoteAction, changelogAction, checkoutBranchAction, createBranchAction, createTagAction, createWorktreeAction, fetchActiveRepo, generateGitignoreAction, openInteractiveRebase, openPullRequestsForRepo, openRebaseWizard,
-  prePushReviewAction, pullActiveRepo, pushActiveRepo, redoActive, refreshActiveRepo, repoBriefAction, runMaintenanceAction, showRepoInfoAction, stashApplyAction, stashPushAction, standupSummaryAction, suggestBranchNameAction, undoActive,
+  addRemoteAction,
+  changelogAction,
+  checkoutBranchAction,
+  createBranchAction,
+  createTagAction,
+  createWorktreeAction,
+  fetchActiveRepo,
+  generateGitignoreAction,
+  openInteractiveRebase,
+  openPullRequestsForRepo,
+  openRebaseWizard,
+  prePushReviewAction,
+  pullActiveRepo,
+  pushActiveRepo,
+  redoActive,
+  repoBriefAction,
+  runMaintenanceAction,
+  showRepoInfoAction,
+  stashApplyAction,
+  stashPushAction,
+  standupSummaryAction,
+  suggestBranchNameAction,
+  undoActive,
 } from '../actions';
 import { GraphView } from './GraphView';
 import { RightPanel } from './RightPanel';
 import { LeftPanel } from './LeftPanel';
-import { Avatar, Spinner } from './ui';
+import { Spinner } from './ui';
 import { t } from '../i18n';
 import { APP_CONFIG } from '../../shared/config';
 

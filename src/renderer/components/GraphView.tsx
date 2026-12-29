@@ -1,16 +1,56 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Cloud, Columns3, Copy, Filter,
-  GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Tag, Info, PencilLine, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, X, Zap,
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Cloud,
+  Columns3,
+  Copy,
+  Filter,
+  GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
+  GitPullRequest,
+  Tag,
+  Info,
+  PencilLine,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
 import { GRAPH_PALETTE, hashColor, layoutGraph, markHead } from '../../shared/graph';
-import type { BranchInfo, GraphCommit, RefDecoration, RepoSnapshot, TagInfo } from '../../shared/types';
+import type { GraphCommit, RefDecoration, RepoSnapshot, TagInfo } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import {
-  checkoutBranchAction, cherryPickAction, createBranchAction, createPatchAction, createPullRequestFromBranch, createTagAction, createWorktreeAction, deleteBranchAction,
-  deleteTagAction, dropCommitAction, explainAction, explainCommitsAction, fetchActiveRepo, mergeBranchAction, openInteractiveRebase, rebaseOntoAction, recomposeCommitsAction, refreshActiveRepo,
-  renameBranchAction, resetAction, revertCommitAction, setUpstreamAction, showInfoModal, stashWithAiMessageAction,
+  checkoutBranchAction,
+  cherryPickAction,
+  createBranchAction,
+  createPatchAction,
+  createPullRequestFromBranch,
+  createTagAction,
+  createWorktreeAction,
+  deleteBranchAction,
+  deleteTagAction,
+  dropCommitAction,
+  explainAction,
+  explainCommitsAction,
+  mergeBranchAction,
+  openInteractiveRebase,
+  rebaseOntoAction,
+  recomposeCommitsAction,
+  refreshActiveRepo,
+  renameBranchAction,
+  resetAction,
+  revertCommitAction,
+  setUpstreamAction,
+  stashWithAiMessageAction,
 } from '../actions';
 import type { ContextItem } from './ContextMenu';
 import { Avatar, Spinner } from './ui';
@@ -178,11 +218,10 @@ export function GraphView({ repoPath, snap }: { repoPath: string; snap: RepoSnap
       { label: 'Clear selection', icon: <X size={13} />, onClick: () => { setSelectedShas([]); anchorRef.current = null; } },
     ];
   };
-  const rowH = prefs.compact ? 36 : 46;
+  const rowH = prefs.compact ? 38 : 52;
   const totalRows = 1 + visible.length;
   const totalHeight = totalRows * rowH;
   const graphW = Math.max(colWidths.graph, layout.laneCount * 18 + 30);
-  const visibleGraph = prefs.showAuthor || prefs.showDate || prefs.showSha;
   const activeFilterCount = (solo ? 1 : 0) + [hideStash, hideTags].filter(Boolean).length + hiddenLocal.size + hiddenRemote.size;
 
   const matches = useMemo(() => {
@@ -514,7 +553,6 @@ export function GraphView({ repoPath, snap }: { repoPath: string; snap: RepoSnap
       }
       const ci = row - 1;
       const c = visible[ci];
-      const node = layout.bySha[c.sha];
       const isSel = selection.kind === 'commit' && selection.sha === c.sha;
       const isStashSel = selection.kind === 'stash' && selection.sha === c.sha;
       rows.push(
@@ -662,7 +700,6 @@ export function GraphView({ repoPath, snap }: { repoPath: string; snap: RepoSnap
     </div>
   );
 
-  const hasCommits = visible.length > 0;
   return (
     <div className="graph-view" onClick={() => { if (filterOpen) setFilterOpen(false); if (columnsOpen) setColumnsOpen(false); }}>
       <div className="graph-topbar">

@@ -1,11 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity as ActivityIcon, AlertTriangle, BarChart3, BookOpen, Check, Copy, Database, FileText, GitPullRequest, KeyRound, Lock,
-  LogIn, LogOut, Pencil, Plus, RefreshCw, Server, Shield, ShieldCheck, Trash2, UserPlus, Users, X, Zap, Globe, Clock, Layers, Info,
+  Activity as ActivityIcon,
+  AlertTriangle,
+  BarChart3,
+  BookOpen,
+  Check,
+  Copy,
+  Database,
+  FileText,
+  GitPullRequest,
+  KeyRound,
+  Lock,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Server,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+  Zap,
+  Globe,
+  Layers,
+  Info,
 } from 'lucide-react';
 import { useApp } from '../store';
 import type {
-  AiPolicy, AnalyticsSummary, AuditEntry, DirectoryEntry, Organization, SharedWorkspace, SsoConfigView, TeamDefinition, TeamMember, TeamStatus,
+  AiPolicy, AnalyticsSummary, AuditEntry, DirectoryEntry, SharedWorkspace, SsoConfigView, TeamDefinition, TeamMember, TeamStatus,
 } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import { Checkbox, EmptyState, Field, Spinner } from '../components/ui';

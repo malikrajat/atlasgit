@@ -113,7 +113,6 @@ export function layoutGraph(commits: GraphLayoutInput[]): GraphLayout {
       active[primary] = { sha: commit.sha, colorIndex };
     }
     const extraLanes = matches.slice(1);
-    const extraColors = extraLanes.map((lane) => active[lane]?.colorIndex ?? colorIndex);
 
     // The extra expectations join the primary lane at this row (rendered as horizontal segments).
     for (const lane of extraLanes) active[lane] = null;

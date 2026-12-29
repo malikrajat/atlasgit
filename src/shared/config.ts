@@ -7,6 +7,8 @@
  */
 export const APP_CONFIG = {
   appName: 'atlasgit',
+  /** Official GitHub Sponsors page used by the in-app Sponsor buttons and README. */
+  sponsorUrl: 'https://github.com/sponsors/malikrajat',
 
   timings: {
     /** Minimum delay between visible-window auto-fetch wakeups. */

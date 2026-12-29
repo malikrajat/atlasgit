@@ -23,40 +23,79 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;
 
 fn mtime_ms(meta: &fs::Metadata) -> Option<i64> {
-    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as i64))
+    meta.modified().ok().and_then(|t| {
+        t.duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_millis() as i64)
+    })
 }
 
 fn norm_key(p: &str) -> String {
     let s = p.replace('\\', "/").trim_end_matches('/').to_string();
-    if cfg!(windows) { s.to_lowercase() } else { s }
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
 }
 
 /// Removes stale update artifacts from `<dataDir>/updates`:
 /// - interrupted `.part` downloads and leftover restart scripts older than `part_cutoff_ms`,
 /// - downloaded installers older than `stale_cutoff_ms`.
+///
 /// Returns (files removed, bytes freed). Never follows symlinks.
-pub fn cleanup_stale_updates(data_dir: &str, part_cutoff_ms: i64, stale_cutoff_ms: i64) -> (u64, u64) {
+pub fn cleanup_stale_updates(
+    data_dir: &str,
+    part_cutoff_ms: i64,
+    stale_cutoff_ms: i64,
+) -> (u64, u64) {
     let dir = Path::new(data_dir).join("updates");
-    let Ok(entries) = fs::read_dir(&dir) else { return (0, 0) };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return (0, 0);
+    };
     let mut files = 0u64;
     let mut bytes = 0u64;
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
         if !meta.file_type().is_file() {
             continue;
         }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
         let modified = mtime_ms(&meta).unwrap_or(i64::MAX);
         let is_part = name.ends_with(".part") || name.ends_with(".cmd") || name.ends_with(".tmp");
-        let is_installer = [".exe", ".msi", ".dmg", ".pkg", ".appimage", ".deb", ".rpm", ".tar.gz", ".gz"].iter().any(|e| name.ends_with(e));
-        let stale = if is_part { modified < part_cutoff_ms } else if is_installer { modified < stale_cutoff_ms } else { false };
+        let is_installer = [
+            ".exe",
+            ".msi",
+            ".dmg",
+            ".pkg",
+            ".appimage",
+            ".deb",
+            ".rpm",
+            ".tar.gz",
+            ".gz",
+        ]
+        .iter()
+        .any(|e| name.ends_with(e));
+        let stale = if is_part {
+            modified < part_cutoff_ms
+        } else if is_installer {
+            modified < stale_cutoff_ms
+        } else {
+            false
+        };
         if stale && fs::remove_file(&path).is_ok() {
             files += 1;
             bytes += meta.len();
@@ -68,7 +107,9 @@ pub fn cleanup_stale_updates(data_dir: &str, part_cutoff_ms: i64, stale_cutoff_m
 /// Removes stale `atlasgit-diff-*` scratch files from the OS temp directory that are
 /// older than `cutoff_ms`. Only regular files with the exact prefix are touched.
 pub fn cleanup_stale_temp_files(temp_dir: &Path, cutoff_ms: i64) -> (u64, u64) {
-    let Ok(entries) = fs::read_dir(temp_dir) else { return (0, 0) };
+    let Ok(entries) = fs::read_dir(temp_dir) else {
+        return (0, 0);
+    };
     let mut files = 0u64;
     let mut bytes = 0u64;
     for entry in entries.flatten() {
@@ -77,7 +118,9 @@ pub fn cleanup_stale_temp_files(temp_dir: &Path, cutoff_ms: i64) -> (u64, u64) {
         if !name.starts_with("atlasgit-diff-") {
             continue;
         }
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
         if !meta.file_type().is_file() {
             continue;
         }
@@ -92,24 +135,42 @@ pub fn cleanup_stale_temp_files(temp_dir: &Path, cutoff_ms: i64) -> (u64, u64) {
 /// Removes unreferenced, non-symlink directories under `worktrees_root` whose mtime is
 /// older than `cutoff_ms`. Any directory referenced by an active agent run is kept,
 /// as is anything that is not a direct child of the worktrees root.
-pub fn cleanup_orphan_worktree_dirs(worktrees_root: &str, active_paths: &[String], cutoff_ms: i64) -> (u64, u64) {
+pub fn cleanup_orphan_worktree_dirs(
+    worktrees_root: &str,
+    active_paths: &[String],
+    cutoff_ms: i64,
+) -> (u64, u64) {
     let root = Path::new(worktrees_root);
-    let Ok(root_canon) = fs::canonicalize(root) else { return (0, 0) };
+    let Ok(root_canon) = fs::canonicalize(root) else {
+        return (0, 0);
+    };
     let active: HashSet<String> = active_paths
         .iter()
         .filter(|p| !p.trim().is_empty())
-        .map(|p| norm_key(&fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p)).to_string_lossy()))
+        .map(|p| {
+            norm_key(
+                &fs::canonicalize(p)
+                    .unwrap_or_else(|_| std::path::PathBuf::from(p))
+                    .to_string_lossy(),
+            )
+        })
         .collect();
-    let Ok(entries) = fs::read_dir(root) else { return (0, 0) };
+    let Ok(entries) = fs::read_dir(root) else {
+        return (0, 0);
+    };
     let mut dirs = 0u64;
     let mut bytes = 0u64;
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
         if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
             continue;
         }
-        let Ok(canon) = fs::canonicalize(&path) else { continue };
+        let Ok(canon) = fs::canonicalize(&path) else {
+            continue;
+        };
         if canon.parent() != Some(root_canon.as_path()) {
             continue;
         }
@@ -132,10 +193,14 @@ pub fn cleanup_orphan_worktree_dirs(worktrees_root: &str, active_paths: &[String
 
 fn dir_size(path: &Path) -> u64 {
     let mut total = 0u64;
-    let Ok(entries) = fs::read_dir(path) else { return 0 };
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
     for entry in entries.flatten() {
         let p = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
         if meta.file_type().is_dir() {
             total += dir_size(&p);
         } else if meta.file_type().is_file() {
@@ -148,7 +213,13 @@ fn dir_size(path: &Path) -> u64 {
 fn repo_operation_in_progress(v: &ValidatedRepo) -> bool {
     let dirs = [Path::new(&v.git_dir), Path::new(&v.common_dir)];
     let markers = [
-        "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "rebase-merge",
+        "rebase-apply",
+        "sequencer",
     ];
     for d in dirs {
         for m in markers {
@@ -181,8 +252,19 @@ impl GcService {
         agents: Arc<AgentService>,
         data_dir: String,
     ) -> Self {
-        let worktrees_root = Path::new(&data_dir).join("worktrees").to_string_lossy().to_string();
-        GcService { store, logger, git, agents, data_dir, worktrees_root, running: AtomicBool::new(false) }
+        let worktrees_root = Path::new(&data_dir)
+            .join("worktrees")
+            .to_string_lossy()
+            .to_string();
+        GcService {
+            store,
+            logger,
+            git,
+            agents,
+            data_dir,
+            worktrees_root,
+            running: AtomicBool::new(false),
+        }
     }
 
     fn active_prefs(&self) -> Value {
@@ -224,8 +306,10 @@ impl GcService {
                 skipped += 1;
                 continue;
             }
-            let mut opts = RunOptions::default();
-            opts.timeout_ms = Some(120_000);
+            let opts = RunOptions {
+                timeout_ms: Some(120_000),
+                ..Default::default()
+            };
             match runner.run(&v.path, &["gc", "--auto", "--quiet"], &opts) {
                 Ok(_) => cleaned += 1,
                 Err(e) => {
@@ -234,12 +318,18 @@ impl GcService {
                     if failures.len() < 10 {
                         failures.push(json!({ "path": v.path, "error": brief }));
                     }
-                    self.logger.warn("gc", "Git automatic gc failed for a repository", Some(&format!("{}: {brief}", v.path)));
+                    self.logger.warn(
+                        "gc",
+                        "Git automatic gc failed for a repository",
+                        Some(&format!("{}: {brief}", v.path)),
+                    );
                 }
             }
             if Path::new(&v.common_dir).join("worktrees").exists() {
-                let mut prune_opts = RunOptions::default();
-                prune_opts.timeout_ms = Some(30_000);
+                let prune_opts = RunOptions {
+                    timeout_ms: Some(30_000),
+                    ..Default::default()
+                };
                 let _ = runner.run(&v.path, &["worktree", "prune"], &prune_opts);
             }
         }
@@ -264,13 +354,23 @@ impl GcService {
     /// Manual trigger: uses saved retention but lets the caller override the Git pass.
     pub fn run_manual(&self, include_git_override: Option<bool>) -> Result<Value, String> {
         let prefs = self.active_prefs();
-        let include_git = include_git_override.unwrap_or_else(|| prefs["autoGcGitRepositories"].as_bool().unwrap_or(true));
+        let include_git = include_git_override
+            .unwrap_or_else(|| prefs["autoGcGitRepositories"].as_bool().unwrap_or(true));
         let retention = prefs["autoGcRetentionDays"].as_i64().unwrap_or(30);
         self.run_with_options("manual", include_git, retention)
     }
 
-    pub fn run_with_options(&self, trigger: &str, include_git: bool, retention_days: i64) -> Result<Value, String> {
-        if self.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    pub fn run_with_options(
+        &self,
+        trigger: &str,
+        include_git: bool,
+        retention_days: i64,
+    ) -> Result<Value, String> {
+        if self
+            .running
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
             return Err("Garbage collection is already running.".into());
         }
         let started = Instant::now();
@@ -290,15 +390,23 @@ impl GcService {
                 .iter()
                 .filter_map(|s| s["worktreePath"].as_str().map(|s| s.to_string()))
                 .collect();
-            let (worktree_dirs_removed, worktree_bytes_freed) = cleanup_orphan_worktree_dirs(&self.worktrees_root, &active_worktrees, stale_cutoff);
-            let (update_files_removed, update_bytes_freed) = cleanup_stale_updates(&self.data_dir, now - HOUR_MS, stale_cutoff);
-            let (temp_files_removed, temp_bytes_freed) = cleanup_stale_temp_files(&std::env::temp_dir(), now - DAY_MS);
+            let (worktree_dirs_removed, worktree_bytes_freed) =
+                cleanup_orphan_worktree_dirs(&self.worktrees_root, &active_worktrees, stale_cutoff);
+            let (update_files_removed, update_bytes_freed) =
+                cleanup_stale_updates(&self.data_dir, now - HOUR_MS, stale_cutoff);
+            let (temp_files_removed, temp_bytes_freed) =
+                cleanup_stale_temp_files(&std::env::temp_dir(), now - DAY_MS);
             let (log_files_removed, log_bytes_freed) = self.logger.gc_logs();
             let git = self.git_gc(include_git);
 
             let db_freed = database["freedBytes"].as_u64().unwrap_or(0);
             let agent_buffer_bytes = agents["bufferBytesFreed"].as_u64().unwrap_or(0);
-            let total_freed = db_freed + agent_buffer_bytes + worktree_bytes_freed + update_bytes_freed + temp_bytes_freed + log_bytes_freed;
+            let total_freed = db_freed
+                + agent_buffer_bytes
+                + worktree_bytes_freed
+                + update_bytes_freed
+                + temp_bytes_freed
+                + log_bytes_freed;
             let summary = json!({
                 "trigger": trigger,
                 "at": now,
@@ -346,9 +454,15 @@ impl GcService {
         let prefs = self.active_prefs();
         let last_run = {
             let st = self.store.lock().unwrap();
-            st.get_kv("gc:lastRun").ok().flatten().and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            st.get_kv("gc:lastRun")
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         };
-        let interval_hours = prefs["autoGcIntervalHours"].as_i64().unwrap_or(6).clamp(1, 168);
+        let interval_hours = prefs["autoGcIntervalHours"]
+            .as_i64()
+            .unwrap_or(6)
+            .clamp(1, 168);
         let enabled = prefs["autoGarbageCollection"].as_bool().unwrap_or(true);
         let last_at = last_run.as_ref().and_then(|v| v["at"].as_i64());
         json!({
@@ -367,7 +481,10 @@ impl GcService {
         if !prefs["autoGarbageCollection"].as_bool().unwrap_or(true) {
             return false;
         }
-        let interval_hours = prefs["autoGcIntervalHours"].as_i64().unwrap_or(6).clamp(1, 168);
+        let interval_hours = prefs["autoGcIntervalHours"]
+            .as_i64()
+            .unwrap_or(6)
+            .clamp(1, 168);
         let last_at = {
             let st = self.store.lock().unwrap();
             st.get_kv("gc:lastRun")
@@ -393,7 +510,11 @@ impl GcService {
                 if svc.should_run_auto(now_ms()) {
                     if let Err(err) = svc.run("auto") {
                         if !err.contains("already running") {
-                            svc.logger.warn("gc", "Automatic garbage collection failed", Some(&err));
+                            svc.logger.warn(
+                                "gc",
+                                "Automatic garbage collection failed",
+                                Some(&err),
+                            );
                         }
                     }
                 }
@@ -409,7 +530,11 @@ mod tests {
     use crate::services::agents::AgentService;
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("atlasgit-gc-{}-{}", label, crate::defaults::new_id("")));
+        let dir = std::env::temp_dir().join(format!(
+            "atlasgit-gc-{}-{}",
+            label,
+            crate::defaults::new_id("")
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -419,7 +544,11 @@ mod tests {
         let dir = temp_dir("files");
         let updates = dir.join("updates");
         fs::create_dir_all(&updates).unwrap();
-        fs::write(updates.join("atlasgit-Setup-1.2.0.exe"), b"MZ-old-installer").unwrap();
+        fs::write(
+            updates.join("atlasgit-Setup-1.2.0.exe"),
+            b"MZ-old-installer",
+        )
+        .unwrap();
         fs::write(updates.join("atlasgit-Setup-1.2.0.exe.part"), b"partial").unwrap();
         fs::write(updates.join("install-update.cmd"), b"@echo off").unwrap();
         fs::write(updates.join("keep.txt"), b"unmanaged").unwrap();
@@ -432,7 +561,10 @@ mod tests {
         assert!(!updates.join("atlasgit-Setup-1.2.0.exe").exists());
         assert!(!updates.join("atlasgit-Setup-1.2.0.exe.part").exists());
         assert!(!updates.join("install-update.cmd").exists());
-        assert!(updates.join("keep.txt").exists(), "unmanaged files must be preserved");
+        assert!(
+            updates.join("keep.txt").exists(),
+            "unmanaged files must be preserved"
+        );
 
         // Zero cutoffs keep everything (nothing is older than epoch 0 in practice,
         // so only verify the keep path does not delete fresh files).
@@ -469,7 +601,10 @@ mod tests {
         assert_eq!(removed, 1);
         assert!(bytes >= 5);
         assert!(!orphan.exists());
-        assert!(active.exists(), "active session worktrees must be preserved");
+        assert!(
+            active.exists(),
+            "active session worktrees must be preserved"
+        );
         assert!(root.join("not-a-directory.txt").exists());
 
         // A cutoff in the past must never remove fresh directories.
@@ -499,12 +634,20 @@ mod tests {
         let repo_str = workers.to_string_lossy().to_string();
         let opts = RunOptions::default();
         repo.run(&repo_str, &["init", "-b", "main"], &opts).unwrap();
-        repo.run(&repo_str, &["config", "user.name", "GC Test"], &opts).unwrap();
-        repo.run(&repo_str, &["config", "user.email", "gc@example.test"], &opts).unwrap();
-        repo.run(&repo_str, &["config", "commit.gpgsign", "false"], &opts).unwrap();
+        repo.run(&repo_str, &["config", "user.name", "GC Test"], &opts)
+            .unwrap();
+        repo.run(
+            &repo_str,
+            &["config", "user.email", "gc@example.test"],
+            &opts,
+        )
+        .unwrap();
+        repo.run(&repo_str, &["config", "commit.gpgsign", "false"], &opts)
+            .unwrap();
         fs::write(workers.join("a.txt"), "hello\n").unwrap();
         repo.run(&repo_str, &["add", "-A"], &opts).unwrap();
-        repo.run(&repo_str, &["commit", "-m", "init"], &opts).unwrap();
+        repo.run(&repo_str, &["commit", "-m", "init"], &opts)
+            .unwrap();
 
         let now = now_ms();
         let old = now - 400 * DAY_MS;
@@ -535,11 +678,25 @@ mod tests {
             )
             .unwrap();
         }
-        let agents = Arc::new(AgentService::new(store.clone(), git.clone(), wt_root, logger.clone()));
-        let gc = GcService::new(store.clone(), logger.clone(), git.clone(), agents.clone(), data.clone());
+        let agents = Arc::new(AgentService::new(
+            store.clone(),
+            git.clone(),
+            wt_root,
+            logger.clone(),
+        ));
+        let gc = GcService::new(
+            store.clone(),
+            logger.clone(),
+            git.clone(),
+            agents.clone(),
+            data.clone(),
+        );
 
         let summary = gc.run_with_options("test", true, 30).unwrap();
-        assert_eq!(summary["database"]["aiUsageDeleted"], 1, "summary: {summary}");
+        assert_eq!(
+            summary["database"]["aiUsageDeleted"], 1,
+            "summary: {summary}"
+        );
         assert_eq!(summary["database"]["undoEntriesDeleted"], 1);
         assert_eq!(summary["agents"]["sessionsRemoved"], 1);
         assert_eq!(summary["git"]["reposChecked"], 1);
@@ -552,8 +709,15 @@ mod tests {
         let status = gc.status();
         assert_eq!(status["lastRun"]["trigger"], "test");
         assert_eq!(status["enabled"], true);
-        assert!(!gc.should_run_auto(now_ms()), "just-ran GC must respect the interval");
-        assert_eq!(agents.list_sessions().len(), 0, "stale session record must be dropped");
+        assert!(
+            !gc.should_run_auto(now_ms()),
+            "just-ran GC must respect the interval"
+        );
+        assert_eq!(
+            agents.list_sessions().len(),
+            0,
+            "stale session record must be dropped"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

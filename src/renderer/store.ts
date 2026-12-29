@@ -58,7 +58,7 @@ export type DialogState =
   | { kind: 'confirm'; spec: ConfirmSpec; resolve: (v: boolean) => void };
 
 export interface CustomModalState {
-  name: 'clone' | 'init' | 'rebase' | 'composer' | 'pr-create' | 'issue-create' | 'gitflow' | 'new-agent' | 'info' | 'ai-result' | 'provider-repos' | 'submodule-add';
+  name: 'clone' | 'init' | 'rebase' | 'composer' | 'pr-create' | 'pr-manage' | 'issue-create' | 'issue-edit' | 'issue-manage' | 'gitflow' | 'new-agent' | 'info' | 'ai-result' | 'provider-repos' | 'submodule-add' | 'folder-import';
   data?: Record<string, unknown>;
 }
 
@@ -175,8 +175,10 @@ export interface AppState {
   initRepo(opts: { path: string; defaultBranch?: string; readme?: boolean; gitignoreTemplate?: string; licenseTemplate?: string; lfs?: boolean }): Promise<RepoSnapshot | null>;
   cloneRepo(opts: { url: string; targetPath: string; shallow?: boolean; depth?: number; sparse?: boolean; sparsePatterns?: string[]; branch?: string }): Promise<RepoSnapshot | null>;
   closeTab(id: string): void;
+  closeRepoTabs(): void;
   activateTab(id: string): void;
   newTab(kind: TabState['kind'], data?: Partial<TabState>): void;
+  syncPinnedTabs(): void;
   reopenClosedTab(): void;
   reorderTabs(fromId: string, toId: string): void;
   updateTab(id: string, patch: Partial<TabState>): void;
@@ -274,11 +276,29 @@ export function errText(err: unknown): { message: string; detail?: string } {
   return { message, detail: baseDetail ? `${baseDetail}\nTip: ${hint}` : `Tip: ${hint}` };
 }
 
+function hexToRgbChannels(hex: string): string | null {
+  const clean = hex.trim().replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  return `${parseInt(full.slice(0, 2), 16)}, ${parseInt(full.slice(2, 4), 16)}, ${parseInt(full.slice(4, 6), 16)}`;
+}
+
 function applyThemeToDom(prefs: AppPreferences, zoom: number): void {
   const root = document.documentElement;
   root.dataset.theme = prefs.theme;
-  root.style.setProperty('--accent', prefs.customAccent || '#35c2a1');
-  root.style.setProperty('--custom-bg', prefs.customBackground || '#0e121b');
+  // Built-in themes own their accent palette in CSS. Only the custom theme
+  // should override --accent, otherwise switching themes or choosing Light
+  // would keep painting the custom accent from another palette.
+  if (prefs.theme === 'custom') {
+    const accent = prefs.customAccent || '#7da2ff';
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--accent-rgb', hexToRgbChannels(accent) ?? '125, 162, 255');
+    root.style.setProperty('--custom-bg', prefs.customBackground || '#111827');
+  } else {
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--accent-rgb');
+    root.style.removeProperty('--custom-bg');
+  }
   root.style.setProperty('--font-ui', prefs.fontFamily);
   root.style.setProperty('--font-size-base', `${prefs.fontSize}px`);
   root.style.setProperty('--font-mono', prefs.monoFont);
@@ -297,6 +317,80 @@ function sameRepoPath(a: string, b: string): boolean {
 
 function tabIdFor(repoPath: string): string {
   return `repo:${repoPath}`;
+}
+
+const PINNED_START_TAB: TabState = { id: 'start', kind: 'start', title: 'Start', pinned: true };
+const PINNED_REPOSITORIES_TAB: TabState = { id: 'repo-management', kind: 'repo-management', title: 'Repositories', pinned: true };
+const PINNED_GROUPS_TAB: TabState = { id: 'repo-groups', kind: 'repo-groups', title: 'Repo Groups', pinned: true };
+
+/** Pinned tabs in their fixed order: Start first, then optional pinned pages. */
+function pinnedTabsFor(prefs: AppPreferences): TabState[] {
+  const pinned: TabState[] = [{ ...PINNED_START_TAB }];
+  if (prefs.pinRepositoriesPage !== false) pinned.push({ ...PINNED_REPOSITORIES_TAB });
+  if (prefs.pinRepoGroupsPage !== false) pinned.push({ ...PINNED_GROUPS_TAB });
+  return pinned;
+}
+
+/**
+ * Rebuilds the leading pinned tabs and filters duplicates/disabled pinned pages.
+ * Pinned pages always stay at the front in a fixed order; Start is always present.
+ */
+function normalizeTabs(tabs: TabState[], prefs: AppPreferences): TabState[] {
+  const pinned = pinnedTabsFor(prefs);
+  const pinnedIds = new Set(pinned.map((t) => t.id));
+  const pinnedKinds = new Set(pinned.map((t) => t.kind));
+  const rest: TabState[] = [];
+  const seen = new Set<string>();
+  for (const tab of tabs) {
+    if (!tab || !tab.kind) continue;
+    // A pinned tab whose preference was turned off is removed instead of becoming a stray tab.
+    if (tab.pinned && !pinnedIds.has(tab.id)) continue;
+    if (tab.kind === 'start') continue;
+    if (pinnedIds.has(tab.id)) continue;
+    // While a page is pinned, drop other (generated-id) copies of the same page.
+    if (pinnedKinds.has(tab.kind) && tab.kind !== 'repo') continue;
+    if (seen.has(tab.id)) continue;
+    seen.add(tab.id);
+    rest.push(tab.pinned ? { ...tab, pinned: false } : tab);
+  }
+  return [...pinned, ...rest];
+}
+
+/** Rebuilds pinned tabs while carrying over page state (e.g. a selected repo group filter). */
+function withPinnedTabData(tabs: TabState[], prefs: AppPreferences): TabState[] {
+  const previous = new Map(tabs.map((t) => [t.id, t]));
+  return normalizeTabs(tabs, prefs).map((tab) => {
+    if (!tab.pinned) return tab;
+    const prev = previous.get(tab.id);
+    return prev && prev.pinned && prev.data ? { ...tab, data: prev.data } : tab;
+  });
+}
+
+function isPinnedTab(tab: TabState): boolean {
+  return Boolean(tab.pinned) || tab.kind === 'start';
+}
+
+function repositoryReleasePatch(state: AppState, remainingTabs: TabState[], repoPath: string): Partial<AppState> {
+  const stillOpen = remainingTabs.some((t) => t.kind === 'repo' && t.repoPath && sameRepoPath(t.repoPath, repoPath));
+  if (stillOpen) return {};
+  const key = Object.keys(state.repoStates).find((k) => sameRepoPath(k, repoPath)) ?? repoPath;
+  const patch: Partial<AppState> = {
+    repoStates: withoutKey(state.repoStates, key),
+    graphs: withoutKey(state.graphs, key),
+    graphLoading: withoutKey(state.graphLoading, key),
+    undoStates: withoutKey(state.undoStates, key),
+    revisions: withoutKey(state.revisions, key),
+  };
+  const terminals = state.agentSessions.filter((sess) => sess.isTerminal && sameRepoPath(sess.repoPath, repoPath));
+  if (terminals.length > 0) {
+    const ids = new Set(terminals.map((sess) => sess.id));
+    patch.agentSessions = state.agentSessions.filter((sess) => !ids.has(sess.id));
+    if (state.terminalSessionId && ids.has(state.terminalSessionId)) patch.terminalSessionId = null;
+    for (const sess of terminals) {
+      void window.atlas.agents.invoke('remove', { sessionId: sess.id, force: true, deleteWorktree: false }).catch(() => undefined);
+    }
+  }
+  return patch;
 }
 
 function activeRepoPath(state: Pick<AppState, 'tabs' | 'activeTabId'>): string | null {
@@ -392,12 +486,14 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const boot = await window.atlas.app.bootstrap();
       const layout = boot.layout;
-      const rememberTabs = boot.preferences.rememberTabs !== false;
-      const restoredTabs: TabState[] = (layout.tabs ?? []).map((t) => t);
-      let tabs = rememberTabs && restoredTabs.length ? restoredTabs : [{ id: 'start', kind: 'start' as const, title: 'Start' }];
+      const prefs = boot.preferences;
+      const rememberTabs = prefs.rememberTabs !== false;
+      const restoredTabs: TabState[] = rememberTabs ? (layout.tabs ?? []).map((t) => t) : [];
+      let tabs = restoredTabs;
       // Restored repo tabs: keep only if the repository still exists and can be opened.
       tabs = tabs.filter((t) => t.kind !== 'repo' || (t.repoPath && boot.repos.some((r) => sameRepoPath(r.path, t.repoPath!))));
-      if (!tabs.length) tabs = [{ id: 'start', kind: 'start', title: 'Start' }];
+      // Start is always the first, non-closable tab; pinned pages follow it in a fixed order.
+      tabs = withPinnedTabData(tabs, prefs);
 
       // Resolve the launch path up front so the initial active tab is chosen before
       // rendering; restored repositories must never steal focus after the UI appears.
@@ -413,7 +509,10 @@ export const useApp = create<AppState>((set, get) => ({
           }
         }
       }
-      const activeTabId = launchTab?.id ?? (tabs.some((t) => t.id === layout.activeTabId) ? layout.activeTabId : tabs[0].id);
+      // The Start page is the default launch tab unless the user turned that off or
+      // AtlasGit was launched with a repository path from the OS.
+      const preferredActive = launchTab?.id ?? (prefs.startPageDefault !== false ? 'start' : layout.activeTabId);
+      const activeTabId = tabs.some((t) => t.id === preferredActive) ? preferredActive : tabs[0].id;
       const sel: Record<string, TabSelection> = {};
       const views: Record<string, TabView> = {};
       for (const t of tabs) {
@@ -440,6 +539,8 @@ export const useApp = create<AppState>((set, get) => ({
         locales,
       });
       get().applyTheme();
+      // Persist the normalized tab list (pinned pages first, Start always present).
+      get().persistLayout();
       // Open only the selected repository now. Other restored repository tabs load
       // lazily when activated, and background opens never change the active tab.
       const initialTab = get().tabs.find((t) => t.id === get().activeTabId);
@@ -586,6 +687,7 @@ export const useApp = create<AppState>((set, get) => ({
       if (patch.language !== undefined) applyLocaleFor(next.language || 'en', get().locales);
       set({ prefs: next });
       if (patch.autoResolveUi) set({ leftMode: patch.autoResolveUi === 'agents' ? 'agents' : 'list' });
+      if ('pinRepositoriesPage' in patch || 'pinRepoGroupsPage' in patch) get().syncPinnedTabs();
       get().applyTheme();
     } catch (err) {
       if (!opts?.silent) get().toast('error', 'Could not save preferences', errText(err).message);
@@ -630,9 +732,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
   persistLayout() {
     const s = get();
+    const tabs = withPinnedTabData(s.tabs, s.prefs);
+    const activeTabId = tabs.some((t) => t.id === s.activeTabId) ? s.activeTabId : tabs[0].id;
     const layout: SessionLayout = {
-      tabs: s.tabs.filter((t) => t.kind !== 'repo' || Boolean(t.repoPath)),
-      activeTabId: s.activeTabId, leftWidth: s.leftWidth, rightWidth: s.rightWidth, leftCollapsed: s.leftCollapsed,
+      tabs,
+      activeTabId, leftWidth: s.leftWidth, rightWidth: s.rightWidth, leftCollapsed: s.leftCollapsed,
       rightCollapsed: s.rightCollapsed, zoom: s.zoom, terminalHeight: s.terminalHeight, terminalOpen: s.terminalOpen,
     };
     void window.atlas.layout.set(layout).catch(() => undefined);
@@ -664,22 +768,51 @@ export const useApp = create<AppState>((set, get) => ({
       const existingIdx = state.tabs.findIndex((t) => t.kind === 'repo' && t.repoPath && sameRepoPath(t.repoPath, key));
       const tabs = [...state.tabs];
       let tabId: string;
+      let replacedTabId: string | null = null;
       if (existingIdx >= 0) {
         tabId = tabs[existingIdx].id;
         tabs[existingIdx] = { ...tabs[existingIdx], repoPath: key, title };
       } else {
-        tabId = tabIdFor(key);
-        if (tabs.some((t) => t.id === tabId)) tabId = `${tabId}#${Date.now()}`;
-        tabs.push({ id: tabId, kind: 'repo', repoPath: key, title });
+        const baseId = tabIdFor(key);
+        tabId = tabs.some((t) => t.id === baseId) ? `${baseId}#${Date.now()}` : baseId;
+        let reuseIdx = -1;
+        if (state.prefs.reuseRepoTab) {
+          // Single-tab mode: replace the active repository tab (or the most recent one)
+          // so opening thirty projects never squeezes thirty tabs into the tab bar.
+          const activeTab = state.tabs.find((t) => t.id === state.activeTabId);
+          if (activeTab?.kind === 'repo' && !isPinnedTab(activeTab)) reuseIdx = tabs.findIndex((t) => t.id === activeTab.id);
+          if (reuseIdx < 0) {
+            for (let i = tabs.length - 1; i >= 0; i -= 1) {
+              const candidate = tabs[i];
+              if (candidate.kind === 'repo' && !isPinnedTab(candidate)) { reuseIdx = i; break; }
+            }
+          }
+        }
+        if (reuseIdx >= 0) {
+          const previous = tabs[reuseIdx];
+          replacedTabId = previous.id;
+          tabs[reuseIdx] = { id: tabId, kind: 'repo', repoPath: key, title };
+        } else {
+          tabs.push({ id: tabId, kind: 'repo', repoPath: key, title });
+        }
       }
-      const activeTabId = activate ? tabId : (state.activeTabId || tabId);
-      const views = { ...state.views };
+      const activeTabId = (activate || state.activeTabId === replacedTabId) ? tabId : (state.activeTabId || tabId);
+      let views = { ...state.views };
+      let selections = { ...state.selections };
+      const releasePatch: Partial<AppState> = {};
+      if (replacedTabId) {
+        const oldRepoPath = state.tabs.find((t) => t.id === replacedTabId)?.repoPath;
+        views = withoutKey(views, replacedTabId);
+        selections = withoutKey(selections, replacedTabId);
+        if (oldRepoPath) Object.assign(releasePatch, repositoryReleasePatch(state, tabs, oldRepoPath));
+      }
       if (!views[tabId]) views[tabId] = { kind: 'graph' };
-      const selections = { ...state.selections, [tabId]: state.selections[tabId] ?? SELECTION_DEFAULT };
+      selections[tabId] = selections[tabId] ?? SELECTION_DEFAULT;
       set({
+        ...releasePatch,
         tabs, activeTabId, knownRepos: repos, views, selections,
-        repoStates: { ...state.repoStates, [key]: snap },
-        revisions: { ...state.revisions, [key]: (state.revisions[key] ?? 0) + 1 },
+        repoStates: { ...(releasePatch.repoStates ?? state.repoStates), [key]: snap },
+        revisions: { ...(releasePatch.revisions ?? state.revisions), [key]: (state.revisions[key] ?? 0) + 1 },
       });
       get().persistLayout();
       await Promise.all([get().fetchGraph(key), get().refreshUndo(key)]);
@@ -722,10 +855,12 @@ export const useApp = create<AppState>((set, get) => ({
 
   closeTab(id) {
     const state = get();
-    if (state.tabs.length <= 1) return;
     const idx = state.tabs.findIndex((t) => t.id === id);
     if (idx < 0) return;
     const closed = state.tabs[idx];
+    // Start and pinned pages always stay open; uncheck them on the Start page to unpin.
+    if (isPinnedTab(closed)) return;
+    if (state.tabs.length <= 1) return;
     const tabs = state.tabs.filter((t) => t.id !== id);
     let activeTabId = state.activeTabId;
     if (state.activeTabId === id) activeTabId = tabs[Math.min(idx, tabs.length - 1)].id;
@@ -739,29 +874,19 @@ export const useApp = create<AppState>((set, get) => ({
     // Release cached repository data and owner-bound terminal shells when no tab
     // still references the repository, so closing a tab actually frees memory/processes.
     const repoPath = closed.kind === 'repo' ? closed.repoPath : undefined;
-    if (repoPath) {
-      const stillOpen = tabs.some((t) => t.kind === 'repo' && t.repoPath?.toLowerCase() === repoPath.toLowerCase());
-      if (!stillOpen) {
-        const key = Object.keys(state.repoStates).find((k) => k.toLowerCase() === repoPath.toLowerCase()) ?? repoPath;
-        Object.assign(patch, {
-          repoStates: withoutKey(state.repoStates, key),
-          graphs: withoutKey(state.graphs, key),
-          graphLoading: withoutKey(state.graphLoading, key),
-          undoStates: withoutKey(state.undoStates, key),
-          revisions: withoutKey(state.revisions, key),
-        });
-        const terminals = state.agentSessions.filter((sess) => sess.isTerminal && sess.repoPath.toLowerCase() === repoPath.toLowerCase());
-        if (terminals.length > 0) {
-          const ids = new Set(terminals.map((sess) => sess.id));
-          patch.agentSessions = state.agentSessions.filter((sess) => !ids.has(sess.id));
-          if (state.terminalSessionId && ids.has(state.terminalSessionId)) patch.terminalSessionId = null;
-          for (const sess of terminals) {
-            void window.atlas.agents.invoke('remove', { sessionId: sess.id, force: true, deleteWorktree: false }).catch(() => undefined);
-          }
-        }
-      }
-    }
+    if (repoPath) Object.assign(patch, repositoryReleasePatch(state, tabs, repoPath));
     set(patch);
+    get().persistLayout();
+  },
+  closeRepoTabs() {
+    const ids = get().tabs.filter((t) => t.kind === 'repo' && !isPinnedTab(t)).map((t) => t.id);
+    for (const id of ids) get().closeTab(id);
+  },
+  syncPinnedTabs() {
+    const state = get();
+    const tabs = withPinnedTabData(state.tabs, state.prefs);
+    const activeTabId = tabs.some((t) => t.id === state.activeTabId) ? state.activeTabId : tabs[0].id;
+    set({ tabs, activeTabId });
     get().persistLayout();
   },
   activateTab(id) {
@@ -781,7 +906,7 @@ export const useApp = create<AppState>((set, get) => ({
   newTab(kind, data) {
     const state = get();
     const titles: Partial<Record<TabState['kind'], string>> = {
-      radar: 'Radar', 'repo-management': 'Repository Management', 'pull-requests': 'Pull Requests',
+      radar: 'Radar', 'repo-management': 'Repositories', 'repo-groups': 'Repo Groups', 'remote-repo': 'GitHub Repositories', 'github-hub': 'GitHub Hub', 'pull-requests': 'Pull Requests',
       issues: 'Issues', start: 'Start', 'release-notes': 'About AtlasGit', team: 'Team & Organization',
       settings: 'Settings', about: 'About',
     };
@@ -791,19 +916,53 @@ export const useApp = create<AppState>((set, get) => ({
         get().activateTab(existing.id);
         return;
       }
+      const tabs = withPinnedTabData([{ ...PINNED_START_TAB }, ...state.tabs], state.prefs);
+      set({ tabs, activeTabId: 'start' });
+      get().persistLayout();
+      return;
     }
-    const tab: TabState = { id: data?.id ?? `${kind}:${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, kind, title: data?.title ?? titles[kind] ?? 'Tab', ...data };
-    set({ tabs: [...state.tabs, tab], activeTabId: tab.id });
+    // Pinned pages (Repositories / Repo Groups) reuse their pinned tab instead of
+    // opening duplicates. Any page-specific data (such as a repo-group filter) is applied to it.
+    const pinnedExisting = state.tabs.find((t) => t.pinned && t.kind === kind);
+    if (pinnedExisting) {
+      get().updateTab(pinnedExisting.id, { data: { ...(data?.data ?? {}) } });
+      get().activateTab(pinnedExisting.id);
+      return;
+    }
+    if (data) {
+      const extra: Partial<TabState> = { ...data };
+      delete extra.id; delete extra.kind; delete extra.pinned;
+      // `title` stays honoured for new (unpinned) pages.
+      const tab: TabState = {
+        id: data.id ?? `${kind}:${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind,
+        title: data.title ?? titles[kind] ?? 'Tab',
+        ...extra,
+      };
+      const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
+      set({ tabs, activeTabId: tab.id });
+      get().persistLayout();
+      return;
+    }
+    const tab: TabState = {
+      id: `${kind}:${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      title: titles[kind] ?? 'Tab',
+    };
+    const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
+    set({ tabs, activeTabId: tab.id });
     get().persistLayout();
   },
   reopenClosedTab() {
     const state = get();
-    const tab = state.closedTabs[0];
+    const tab = state.closedTabs.find((t) => !isPinnedTab(t));
     if (!tab) return;
     if (tab.kind === 'repo' && tab.repoPath) {
+      set({ closedTabs: state.closedTabs.filter((t) => t.id !== tab.id) });
       void get().openRepo(tab.repoPath);
     } else if (!state.tabs.some((t) => t.id === tab.id)) {
-      set({ tabs: [...state.tabs, tab], activeTabId: tab.id, closedTabs: state.closedTabs.slice(1) });
+      const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
+      set({ tabs, activeTabId: tab.id, closedTabs: state.closedTabs.filter((t) => t.id !== tab.id) });
       get().persistLayout();
     }
   },
@@ -812,6 +971,10 @@ export const useApp = create<AppState>((set, get) => ({
     const from = state.tabs.findIndex((t) => t.id === fromId);
     const to = state.tabs.findIndex((t) => t.id === toId);
     if (from < 0 || to < 0 || from === to) return;
+    const fromTab = state.tabs[from];
+    const toTab = state.tabs[to];
+    // Pinned tabs (Start, Repositories, Repo Groups) keep their fixed leading order.
+    if (isPinnedTab(fromTab) || isPinnedTab(toTab)) return;
     const tabs = [...state.tabs];
     const [moved] = tabs.splice(from, 1);
     tabs.splice(to, 0, moved);

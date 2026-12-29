@@ -1,6 +1,7 @@
 import type {
   CreateIssueInput, CreatePullRequestInput, Issue, ProviderConfig, ProviderRepository, PullRequest, PullRequestComment,
-  PullRequestDetails, PullRequestOptions, PullRequestReview,
+  PullRequestDetails, PullRequestFilters, PullRequestIssueOption, PullRequestLabelOption, PullRequestMilestoneOption,
+  PullRequestOptions, PullRequestPage, PullRequestReview, PullRequestSort,
 } from '../../../shared/types';
 
 export class ProviderError extends Error {
@@ -16,13 +17,28 @@ export interface ProviderContext {
   baseUrl: string;
 }
 
+export type PullRequestListArgs = {
+  repoFullName?: string;
+  state?: string;
+  search?: string;
+  page?: number;
+  perPage?: number;
+  sort?: PullRequestSort;
+  direction?: 'asc' | 'desc';
+  filters?: PullRequestFilters;
+} & Partial<PullRequestFilters>;
+
 export interface ProviderAdapter {
   test(ctx: ProviderContext): Promise<{ user?: string; extra?: Record<string, string> }>;
   listRepositories(ctx: ProviderContext): Promise<ProviderRepository[]>;
-  listPullRequests(ctx: ProviderContext, opts: { repoFullName?: string; state?: string; search?: string }): Promise<PullRequest[]>;
+  listPullRequests(ctx: ProviderContext, opts: PullRequestListArgs): Promise<PullRequest[]>;
+  listPullRequestsPage?(ctx: ProviderContext, opts: PullRequestListArgs): Promise<PullRequestPage>;
   getPullRequest(ctx: ProviderContext, repoFullName: string, number: number): Promise<PullRequestDetails>;
   createPullRequest(ctx: ProviderContext, input: CreatePullRequestInput): Promise<PullRequest>;
   getPullRequestOptions?(ctx: ProviderContext, repoFullName: string): Promise<PullRequestOptions>;
+  createLabel?(ctx: ProviderContext, opts: { repoFullName: string; name: string; color?: string; description?: string }): Promise<PullRequestLabelOption>;
+  saveMilestone?(ctx: ProviderContext, opts: { repoFullName: string; number?: number; title: string; description?: string; dueOn?: string; state?: string }): Promise<PullRequestMilestoneOption>;
+  searchPullRequestIssues?(ctx: ProviderContext, opts: { repoFullName?: string; query: string }): Promise<PullRequestIssueOption[]>;
   commentPullRequest(ctx: ProviderContext, repoFullName: string, number: number, body: string): Promise<PullRequestComment>;
   reviewPullRequest(ctx: ProviderContext, repoFullName: string, number: number, event: 'approve' | 'request-changes' | 'comment', body?: string): Promise<PullRequestReview>;
   mergePullRequest(ctx: ProviderContext, repoFullName: string, number: number, method?: 'merge' | 'squash' | 'rebase'): Promise<{ merged: boolean; message: string }>;

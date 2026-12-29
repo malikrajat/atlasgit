@@ -1,18 +1,102 @@
-# AtlasGit
+# <img alt="AtlasGit logo" src="assets/atlasgit-logo.svg" width="26" /> AtlasGit
 
-AtlasGit is an independent, open-source (MIT), account-free visual Git desktop workbench built with **Rust + Tauri 2** and **React 19**. It pairs a real Git CLI engine (argument-array process spawning, no shell) with a multi-lane lane map of history, staging and diff tools, a three-pane Conflict Studio, interactive rebase and Gitflow workflows, bring-your-own-key **Atlas AI**, integrations (GitHub, GitLab, Bitbucket, Azure DevOps, Jira, Trello), **Radar** (a cross-repository work queue), **Repo Groups**, isolated **Agent Tideboard** runs in worktrees, and an optional self-hosted **Team Server**.
+[![Build Status](https://github.com/malikrajat/atlasgit/actions/workflows/ci.yml/badge.svg)](https://github.com/malikrajat/atlasgit/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/Website-atlesgit.rajatmalik.dev-0A66C2?logo=googlechrome&logoColor=white)](https://atlesgit.rajatmalik.dev/)
+[![license](https://img.shields.io/github/license/malikrajat/atlasgit.svg)](LICENSE)
+[![latest](https://img.shields.io/github/v/release/malikrajat/atlasgit.svg)](https://github.com/malikrajat/atlasgit/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/malikrajat/atlasgit/total)](https://github.com/malikrajat/atlasgit/releases)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/malikrajat)
 
-No Electron, Node.js or Chromium runtime is bundled with the desktop app. Backend services use Rust, SQLite and the OS WebView2 runtime.
+**Free, open-source visual Git workbench**
 
-## Design & independence
+AtlasGit is built for developers who want the hard parts of Git to feel clear: a real Git CLI engine, a mapped multi-lane history, a guided three-way Conflict Studio, interactive rebase with plain-language previews, and optional bring-your-own-key AI that advises but never changes your repository by itself. It is local-first, account-free, MIT licensed, and ships every feature in one build — no Pro tier, subscription or paywall.
 
-AtlasGit is an independent project. Its name, wordmark, application icon, interface layout, copy, colour system and source code are original work released under the MIT License. It is not affiliated with, sponsored by or endorsed by any other Git client, hosting provider, issue tracker or AI vendor. Bundled open-source dependencies remain under their own licenses and are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); third-party product names are trademarks of their respective owners and are used only to identify interoperability.
+Available for Windows and Linux on x64. macOS and ARM64 builds are not available yet — see [Download](#download) and [Requirements](#requirements).
 
-- The application icon family is generated from `scripts/gen-icon.py`; in-app interface icons use the open-source Lucide set (ISC).
-- Git is a trademark of Software Freedom Conservancy, Inc., corporate home of the Git Project. AtlasGit is an independent client that works with Git repositories; it is not the Git software and is not endorsed by the Git Project.
-- See [TRADEMARKS.md](TRADEMARKS.md), [docs/INDEPENDENT_DESIGN.md](docs/INDEPENDENT_DESIGN.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for the naming, asset and contribution rules.
+[Documentation](docs/CAPABILITIES.md) · [Features](https://atlesgit.rajatmalik.dev/features) · [Screenshots](https://atlesgit.rajatmalik.dev/screenshots) · [Compare with GitComet](docs/COMPARISON_GITCOMET.md)
 
-## Quick start
+![AtlasGit repository view with a multi-lane history map, branch labels, working changes and commit details](https://atlesgit.rajatmalik.dev/assets/img/screenshots/lane-map.webp)
+
+### Download
+
+Download the latest installers from [GitHub Releases](https://github.com/malikrajat/atlasgit/releases), or see the [download page](https://atlesgit.rajatmalik.dev/download) for platforms and SHA-256 checksums.
+
+<details>
+<summary>Windows</summary>
+
+Windows 10/11 x64. Download the NSIS setup `.exe` or the `.msi` from [GitHub Releases](https://github.com/malikrajat/atlasgit/releases/latest). The NSIS installer uses a current-user install and includes the WebView2 bootstrapper when the runtime is missing.
+
+</details>
+
+<details>
+<summary>Linux</summary>
+
+Linux x64. `.deb`, `.rpm` and `.AppImage` packages are built by the release workflow and attached to [GitHub Releases](https://github.com/malikrajat/atlasgit/releases/latest).
+
+The CI baseline is Ubuntu 22.04 with WebKitGTK 4.1; older distros that only ship WebKitGTK 4.0 are not supported. Runtime helpers: `xdg-open` (xdg-utils), optional `notify-send`, optional `x-terminal-emulator`, and system Git 2.38+.
+
+</details>
+
+<details>
+<summary>macOS and ARM64 (not available)</summary>
+
+macOS builds and releases are **not available**. The independent developer does not own a MacBook or any Apple machine and cannot afford the required hardware or Apple Developer signing/notarization, so no macOS `.dmg`/`.app` is produced, tested or supported. ARM64 builds are not in the release matrix. A future macOS release needs sponsorship for a Mac build machine and signing/notarization: **https://github.com/sponsors/malikrajat**.
+
+</details>
+
+### Requirements
+
+- **Runtime:** local Git **2.38 or newer** (conflict prediction uses `git merge-tree --write-tree`). Older Git shows a clear message instead of silently skipping the check.
+- **Windows:** Windows 10/11 x64 with the WebView2 runtime (installed by the bootstrapper if missing).
+- **Linux:** x64 with WebKitGTK 4.1 (Ubuntu 22.04 baseline), `xdg-open`, optional `notify-send` and `x-terminal-emulator`, and system Git 2.38+.
+- **Not provided:** macOS builds and ARM64 builds (Windows ARM64 and Linux ARM64).
+- **Building from source:** Node.js 22+, Rust 1.89+ (stable), Git and the platform prerequisites listed in [docs/BUILD_DISTRIBUTABLES.md](docs/BUILD_DISTRIBUTABLES.md).
+
+### Why AtlasGit
+
+Most Git clients make the easy operations easy and leave rebase, merge conflicts, worktrees and submodules to the terminal. AtlasGit starts from the other side: the operations developers usually have to look up — and often get wrong — should be explained in plain language, previewed before they run, and recoverable where Git allows it.
+
+The app is one independent desktop workbench: no Electron, Node.js or Chromium runtime is bundled, no AtlasGit account or vendor cloud is involved, and core Git works offline. Backend services use Rust, SQLite and the OS WebView2 runtime.
+
+### Editions
+
+AtlasGit has one edition: **Open Source**, with the whole product included. There is no separate Pro client, paid licence key, feature gate or trial timer.
+
+#### Open Source — everything included
+
+- **Price:** free forever
+- **Usage:** free for personal and commercial use under the MIT License
+- **Privacy:** no AtlasGit account, no vendor cloud and no analytics SDK in the app. Core Git works offline. Update checks contact GitHub Releases (enabled by default and configurable in Preferences); optional background fetch is off by default.
+- **Includes:**
+  - Full local-first desktop workflow
+  - Multi-lane history map, staging, commits, branches, remotes, fetch/pull/push, force-with-lease and tags
+  - Three-pane **Conflict Studio** with per-block choices, explained suggestions, safe auto-resolution, binary handling and approval-only AI
+  - **Revise on Top** rebase wizard with conflict prediction, interactive rebase plan, AI recomposition and an undo/redo journal
+  - Worktrees and submodules, Agent Tideboard runs with real PTY terminals, built-in terminal and in-app editor
+  - **Atlas AI (BYOK):** 36 provider presets, custom presets, per-feature routing, daily limits, secret redaction, repository chat, plain-English Git plans that run only after approval
+  - Integrations: GitHub/GitHub Enterprise, GitLab, Bitbucket Cloud/Data Center, Azure DevOps, Jira and Trello
+  - Radar, Repo Groups, and an optional self-hosted Team Server with organizations, SSO, audit and AI policy
+  - Git LFS helpers, hooks editor, patches, bisect, notes, reflog, stash workflows, Gitflow and automatic garbage collection
+
+A feature-by-feature comparison with GitComet — including rebase, conflict, worktree and submodule deep dives — is in [docs/COMPARISON_GITCOMET.md](docs/COMPARISON_GITCOMET.md).
+
+### What is inside
+
+- **Conflict Studio** — a three-pane Current / Base / Incoming view with editable Output, per-block Keep current / Take incoming / Keep both / Use base choices, deterministic suggestions with confidence and plain-language reasons, Apply all suggestions, batch resolution, safe partial auto-resolve, binary conflict choices, per-file navigation and keyboard shortcuts. Optional Atlas AI suggestions are shown for review and always require explicit approval before anything is written.
+- **History rewriting and recovery** — the plain-language **Revise on Top** wizard with a live commit list and `git merge-tree` conflict prediction; interactive rebase plan with pick/reword/edit/squash/fixup/drop and validation; AI commit recomposition; multi-commit cherry-pick/revert/reset, drop commit, undo/redo journal with safety snapshots, stash workflows, tags, bisect, reflog, notes, patches, worktrees, submodules, Git LFS, hooks and Gitflow.
+- **Lane map** — a virtualized multi-lane SVG view of real history with merge lines, working-tree and stash nodes, branch/remote/tag labels, search, filters, branch isolation (solo), remote hiding, multi-commit selection bar for compare, cherry-pick, summaries and restructuring, resizable columns and lazy loading.
+- **Working tree & diffs** — path/tree file lists, file/hunk/line staging and discarding, unified and side-by-side diffs with syntax highlighting, word-level changes, word wrap, diff search, hunk navigation, blame, file history, an in-app editor and commit planning (amend, co-authors, sign-off, GPG signing, hooks bypass, allow-empty).
+- **Atlas AI (BYOK)** — 36 built-in provider presets plus custom presets, OpenAI-compatible / Anthropic / Azure OpenAI / Ollama protocols, per-feature provider routing, daily limits, secret redaction and explicit confirmation before send. Covers commit messages, commit planning, restructuring, explanations, reviews, changelogs, `.gitignore`, branch names, PR/stash text, conflict suggestions, repository chat, project briefs, standup summaries and reviewable plain-English Git plans that run only after approval.
+- **Worktrees and submodules** — create, list, open, lock/unlock, remove and prune worktrees; list submodule status, add, initialize/update, sync, deinitialize and open submodules; clone with submodule initialization. Agent Tideboard gives every agent run its own worktree.
+- **Agent Tideboard** - dedicated Git worktrees with independent PTY terminals, worktree setup scripts, replay buffers, environment metadata, start/stop/restart/remove, push/PR helpers and stale-run cleanup. Common coding-agent CLIs are detected on `PATH`, and a custom command is supported.
+- **Radar, Repo Groups & Team Server** — a personal/team work queue for pull requests, issues and local working-copy status; local and server-shared Repo Groups; multi-repository fetch/pull; and an optional self-hosted Node/Fastify + SQLite backend with organizations, roles, teams, SSO (OIDC/SAML), AI policies, audit logs, analytics and an internal directory.
+- **Integrations** — GitHub/GitHub Enterprise, GitLab.com/Self-Managed, Bitbucket Cloud/Data Center, Azure DevOps Services/Server, Jira Cloud/Data Center and Trello, with GitHub Hub, remote repository browser, pull requests, issues, Actions/CI, security views and workspace panels. Use your own tokens or public OAuth clients; HTTPS Git operations can use connected tokens through an askpass helper without exposing secrets on command lines.
+- **Local-first storage** — SQLite for local settings, profiles, known repositories and usage data; Windows DPAPI (or XChaCha20-Poly1305 with a user-only key file on Linux) for secrets; no account, trial, paywall or vendor cloud. Core Git workflows work offline. Update checks contact GitHub Releases and are configurable in Preferences; optional background fetch is off by default.
+- **Desktop UX** — Start page with Action Center repo scanning, tabbed workbench, command palette, Agent Tideboard, resizable/collapsible panels, dark/light/custom themes, UI zoom, English/German/French UI with importable language files, Windows notifications and in-app chimes.
+
+### Build from source
+
+On Linux, install the platform prerequisites first; see [docs/BUILD_DISTRIBUTABLES.md](docs/BUILD_DISTRIBUTABLES.md).
 
 ```bash
 npm ci
@@ -25,31 +109,31 @@ npm run dist:win       # Windows NSIS installer + MSI
 npm run dist:linux     # Linux .deb + .rpm + .AppImage
 ```
 
-Requirements: Node.js 22+, Rust stable, Git, and the platform prerequisites listed in [docs/BUILD_DISTRIBUTABLES.md](docs/BUILD_DISTRIBUTABLES.md).
+### Contributing
 
-## What is inside
+Developer setup, coding rules, tests and the originality guard live in [CONTRIBUTING.md](CONTRIBUTING.md). Read it before opening a pull request; run `npm run check:provenance` before every push or release.
 
-- **Lane map** — a virtualized multi-lane SVG view of real history with merge lines, working-tree and stash nodes, branch/remote/tag labels, search, filters, branch isolation and a multi-commit selection bar for compare, cherry-pick, summaries and restructuring.
-- **Working tree & diffs** — path/tree file lists, file/hunk/line staging and discarding, unified and side-by-side diffs with syntax highlighting, word-level changes, blame, file history, an in-app editor and commit planning (amend, co-authors, sign-off, GPG signing, hooks).
-- **Conflict Studio** — a three-pane Current / Base / Incoming view with merged output, per-block quick accepts, manual editing, deterministic suggestions, binary conflict choices and optional Atlas AI suggestions that always require approval before writing.
-- **History rewriting** — interactive rebase planner, the plain-language *Revise on Top* wizard with conflict prediction, multi-commit cherry-pick/revert/reset, undo/redo journal with safety snapshots, stash workflows, tags, bisect, reflog, notes, patches, worktrees, submodules, Git LFS, hooks and Gitflow.
-- **Atlas AI (BYOK)** — 36 built-in provider presets plus custom presets, per-feature provider routing, daily limits, secret redaction and explicit confirmation before send. Atlas AI covers commit messages, commit planning, restructuring, explanations, reviews, changelogs, `.gitignore` and branch-name suggestions, PR and stash text, Conflict Studio suggestions, repository chat, project briefs, standup summaries and reviewable plain-English Git plans that run only after approval.
-- **Agent Tideboard** - dedicated Git worktrees with independent PTY terminals (ConPTY via `portable-pty`), setup commands, replay buffers, start/stop/restart/remove, push/PR helpers and cleanup. Each worktree task is an agent run. Common agent CLIs are detected on `PATH`, and a custom command is supported.
-- **Radar, Repo Groups & Team Server** — a personal/team work queue for pull requests, issues and local working-copy status; local and server-shared Repo Groups; multi-repository fetch/pull; and an optional self-hosted Node/Fastify + SQLite backend with organizations, roles, teams, SSO (OIDC/SAML), AI policies, audit logs, analytics and an internal directory.
-- **Integrations** — GitHub, GitHub Enterprise, GitLab.com/Self-Managed, Bitbucket Cloud/Data Center, Azure DevOps Services/Server, Jira Cloud/Data Center and Trello, using your own tokens or public OAuth clients. HTTPS Git operations can use connected tokens through an askpass helper without exposing secrets on command lines.
-- **Local-first storage** — SQLite for local settings, profiles, known repositories and usage data; Windows DPAPI (or XChaCha20-Poly1305 with a user-only key file on Linux) for secrets; no account, trial, paywall or vendor cloud. Core Git workflows work offline. Update checks contact GitHub Releases and are configurable in Preferences; optional background fetch is off by default.
+### Signed commits and signature badges
 
-## Releases and the macOS note
+AtlasGit can create signed commits with `git commit -S` using your configured Git signing key: enable **Sign commit with GPG (-S)** per commit or set the default in Preferences ▸ Signing. History and commit details show Git's signature status (good, bad, untrusted, expired, revoked or missing key). The history log reads `%G?`; install and configure `gpg`/`ssh-keygen` in Git as usual.
 
-- **Windows:** NSIS setup `.exe` and `.msi` installers are packaged locally.
-- **Linux:** `.deb`, `.rpm` and `.AppImage` packages are built by the CI release workflow.
-- **macOS (Apple Silicon + Intel): not available.** The maintainer does not own a MacBook or any Apple machine and cannot afford the required hardware or Apple Developer signing/notarization, so no macOS `.dmg`/`.app` build or release is produced, tested or supported.
+### Themes, languages and notifications
 
-> **Why is there no macOS release?** AtlasGit is maintained by a single independent developer on a limited budget. If you would like to support the project or help fund a Mac build machine and signing/notarization, you can sponsor development on GitHub Sponsors: **https://github.com/sponsors/malikrajat**.
+Dark, light and custom themes, font-family presets, reading-size and UI zoom controls; English, German and French interface with importable/exportable JSON language files; native Windows notifications and in-app chimes with configurable placement and toggles.
 
-The same note appears in [docs/BUILD_DISTRIBUTABLES.md](docs/BUILD_DISTRIBUTABLES.md) and in the in-app About page.
+### External editor, diff and merge tools
 
-## Security highlights
+AtlasGit can hand a file, comparison or conflict to the external editor, terminal, diff tool or merge tool configured in **Preferences ▸ Tools & Agents**. Use placeholders such as `%f` (old/HEAD version) and `%o` (working file) in the diff command, or `%f` / `{file}` in the merge command. If no external merge command is set, configure Git's own merge tool separately.
+
+### Design & independence
+
+AtlasGit is an independent project. Its name, wordmark, application icon, interface layout, copy, colour system and source code are original work released under the MIT License. It is not affiliated with, sponsored by or endorsed by any other Git client, hosting provider, issue tracker or AI vendor. Bundled open-source dependencies remain under their own licenses and are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); third-party product names are trademarks of their respective owners and are used only to identify interoperability.
+
+- The application icon family is generated from `scripts/gen-icon.py`; in-app interface icons use the open-source Lucide set (ISC).
+- Git is a trademark of Software Freedom Conservancy, Inc., corporate home of the Git Project. AtlasGit is an independent client that works with Git repositories; it is not the Git software and is not endorsed by the Git Project.
+- See [TRADEMARKS.md](TRADEMARKS.md), [docs/INDEPENDENT_DESIGN.md](docs/INDEPENDENT_DESIGN.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for the naming, asset and contribution rules.
+
+### Security highlights
 
 - Strict Content Security Policy (`csp` + `devCsp`); no remote scripts; `connect-src` limited to Tauri IPC (`freezePrototype` disabled for xterm.js compatibility).
 - Git commands are spawned with argument arrays and never a shell; external URLs/paths open through structured OS calls (`ShellExecuteW` on Windows).
@@ -62,7 +146,7 @@ The same note appears in [docs/BUILD_DISTRIBUTABLES.md](docs/BUILD_DISTRIBUTABLE
 
 Read the full report, residual risks and deployment checklist in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) and [SECURITY.md](SECURITY.md).
 
-## Automatic garbage collection
+### Automatic garbage collection
 
 In addition to Git's opportunistic `git gc --auto`, AtlasGit runs its own automatic garbage collection in the Rust backend:
 
@@ -74,9 +158,11 @@ In addition to Git's opportunistic `git gc --auto`, AtlasGit runs its own automa
 
 Defaults: enabled, every **6 hours** (plus shortly after startup when due), retention **30 days**, Git packing enabled. Configure it in **Preferences ▸ General ▸ Garbage collection & storage** or run it on demand from the command palette (**“Run Garbage Collection & Cleanup Now”**). Details: [docs/GARBAGE_COLLECTION.md](docs/GARBAGE_COLLECTION.md).
 
-## Documentation
+### Documentation
 
 - [docs/CAPABILITIES.md](docs/CAPABILITIES.md) — what AtlasGit does, feature by feature
+- [docs/COMPARISON_GITCOMET.md](docs/COMPARISON_GITCOMET.md) — deep feature and UI comparison with GitComet
+- [docs/PRIORITY_ROADMAP.md](docs/PRIORITY_ROADMAP.md) — phased, selectable implementation priorities with nested work packages
 - [docs/INDEPENDENT_DESIGN.md](docs/INDEPENDENT_DESIGN.md) — authorship, design principles and asset provenance
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — runtime, backend modules and data model
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) — security review, fixes and residual risks
@@ -92,11 +178,30 @@ Defaults: enabled, every **6 hours** (plus shortly after startup when due), rete
 - [docs/REBASE_AND_CONFLICT_UX.md](docs/REBASE_AND_CONFLICT_UX.md) — rebase and conflict workflows
 - [CHANGELOG.md](CHANGELOG.md) — release history
 
-## Sponsor
+### Sponsor
 
-AtlasGit is free and MIT-licensed. If it helps you or your company, please consider sponsoring development (and the Mac build machine fund): **https://github.com/sponsors/malikrajat**.
+**AtlasGit is free and MIT-licensed — no account, no subscription, no trial, no paywall.** It is written and maintained by one independent developer (Rajat Malik) on a limited budget, mostly in the evenings and weekends around a full-time job. Every feature, bug fix, security update, installer and release note is crafted by hand and given away to everyone.
 
-## License
+If AtlasGit makes your work a little easier, or helps your team ship with confidence, please consider sponsoring its maintenance. It is completely optional — the app will always remain free — but it makes a real difference:
+
+- It buys dedicated maintenance time for fixes, reviews and new features.
+- It pays for Windows and Linux build and release infrastructure.
+- It goes toward a Mac build machine and Apple signing/notarization so macOS builds and releases can finally be tested and supported.
+- It keeps AtlasGit independent, with no ads, no tracking and no vendor strings attached.
+
+[![Sponsor AtlasGit on GitHub Sponsors](https://img.shields.io/badge/%E2%9D%A4%20Sponsor%20AtlasGit%20on%20GitHub-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/malikrajat)
+
+**Sponsor link:** https://github.com/sponsors/malikrajat
+
+The same Sponsor button appears in the software itself — in the title bar, on the Start page and on the About page — so you can support the project without leaving the app. You can also help at no cost by starring the repository, sharing AtlasGit with a teammate, reporting bugs with clear steps, or contributing documentation and fixes. Thank you for being part of this journey.
+
+GitHub also shows a **Sponsor** button on the repository thanks to [`.github/FUNDING.yml`](.github/FUNDING.yml).
+
+### Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=malikrajat/atlasgit&type=Date)](https://star-history.com/#malikrajat/atlasgit&Date)
+
+### License
 
 MIT — see [LICENSE](LICENSE). The MIT License covers original AtlasGit source code, documentation, interface copy and assets only. Third-party product names and trademarks (including Git, GitHub, GitLab, Bitbucket, Azure DevOps, Jira and Trello) remain the property of their owners and are used only for identification and interoperability; no third-party copyrighted material is licensed under MIT. Open-source dependencies remain under their own licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Run `npm run check:provenance` to run the repository originality and copy-accuracy guard.
 
@@ -232,7 +337,7 @@ MIT — see [LICENSE](LICENSE). The MIT License covers original AtlasGit source 
 | **rent.rajatmalik.dev** | **Rents Collections** — a calm, secure workspace for landlords and property managers to keep tenancies, rent schedules and payment reminders in one place instead of scattered across spreadsheets and notes. Responsive React interface with a dark, focused UI. | [![Website](https://img.shields.io/badge/Website-rent.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://rent.rajatmalik.dev/) |
 | **metapurge.rajatmalik.dev** | **Remove image metadata** — a calm, private workspace where you drop a photo, see every field it carries (GPS coordinates, camera serial, timestamps, software tags, XMP/IPTC blocks, embedded thumbnails) and strip the ones you choose. Everything runs in the browser: no upload, no account, no server, and JPEG, PNG, WebP, GIF, TIFF, SVG and ICO are rewritten without recompressing a single pixel. Dark, responsive, keyboard-friendly UI with per-field control and a verified result. | [![Website](https://img.shields.io/badge/Website-metapurge.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://metapurge.rajatmalik.dev/) |
 | **deepwork.rajatmalik.dev** | **Product site for DeepWork** — the page that explains a free, local-first focus timer, task board and habit tracker, and hands you the download. Angular 22, prerendered at build time into one static `index.html`, so every word reads with JavaScript off and for crawlers that never run it; no router, no lazy loading, no animation library, no component styles. Eight written guides and four legal documents ship as plain static files, every screenshot is a production build of the real app, the visitor count is a first-party beacon, and a 500-assertion audit drives the built page at ten widths. | [![Website](https://img.shields.io/badge/Website-deepwork.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://deepwork.rajatmalik.dev/) |
-| **DeepWork** | **Free, open-source, 100% local focus timer, task board and habit tracker** — a Tauri 2 desktop app for Windows, macOS and Linux plus an installable Angular 22 PWA, with SQLite on disk through `tauri-plugin-sql` (localStorage in the browser), fourteen screens covering the Pomodoro timer, Eisenhower matrix, Jira-style task board, day planner, habits, journal, standing reminders and Time by Task, and analysis that is deterministic arithmetic and rules rather than AI; no account, no backend, no telemetry in the desktop build, MIT licensed. Ships five CI-built installers, 1,514 Vitest cases across 106 spec files, 127 Playwright flows, a 90% coverage gate on the logic layer and 17 written feature specs. | [![Web App](https://img.shields.io/badge/Web%20App-app.deepwork.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://app.deepwork.rajatmalik.dev/) |
+| **DeepWork** | **Free, open-source, offline-first focus timer, task board and habit tracker** — a Tauri 2 desktop app for Windows, macOS and Linux plus an installable Angular 22 PWA, with SQLite on disk through `tauri-plugin-sql` (localStorage in the browser), fourteen screens covering the Pomodoro timer, Eisenhower matrix, Jira-style task board, day planner, habits, journal, standing reminders and Time by Task, and analysis that is deterministic arithmetic and rules rather than AI; no account, no backend, no telemetry in the desktop build, MIT licensed. Ships five CI-built installers, 1,514 Vitest cases across 106 spec files, 127 Playwright flows, a 90% coverage gate on the logic layer and 17 written feature specs. | [![Web App](https://img.shields.io/badge/Web%20App-app.deepwork.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://app.deepwork.rajatmalik.dev/) |
 | **canvas.rajatmalik.dev** | **Canvas Studio** — "Your words, art-directed." | [![Website](https://img.shields.io/badge/Website-canvas.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://canvas.rajatmalik.dev/) |
 | **checkrolefit.rajatmalik.dev** | **Role Fit Analyzer** — privacy-first, frontend-only web app that scores a resume against one job posting (0–100, with matched, partial and missing requirements) and builds a truthful, job-specific LaTeX PDF in the browser. No account, no upload server. | [![Website](https://img.shields.io/badge/Website-checkrolefit.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://checkrolefit.rajatmalik.dev/) |
 | **jsandbox.rajatmalik.dev** | **JsSandbox** — free, open-source desktop JavaScript playground that runs your code as you type, with a download page for the Windows installer. | [![Website](https://img.shields.io/badge/Website-jsandbox.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://jsandbox.rajatmalik.dev/) |

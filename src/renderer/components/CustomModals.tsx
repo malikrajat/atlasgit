@@ -1,20 +1,48 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Archive, ArrowDown, ArrowUp, Check as CheckIcon, ChevronDown, ChevronUp, CircleDot, Cloud, Copy, Download, ExternalLink,
-  FilePlus2, FolderGit2, FolderOpen, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Info, Layers, Play,
-  Plus, RefreshCw, Rocket, Search, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Trash2, Wand2, X, Zap,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check as CheckIcon,
+  ChevronDown,
+  ChevronUp,
+  CircleDot,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  FilePlus2,
+  FolderGit2,
+  GitBranch,
+  GitCommitHorizontal,
+  GitFork,
+  GitMerge,
+  GitPullRequest,
+  Info,
+  Layers,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useApp, shortSha } from '../store';
-import { AGENT_LABELS, GITIGNORE_TEMPLATES, LICENSE_TEMPLATES, PROVIDER_META } from '../../shared/defaults';
+import { GITIGNORE_TEMPLATES, LICENSE_TEMPLATES, PROVIDER_META } from '../../shared/defaults';
 import { repoWebLink, repoWebLinkFromRemotes } from '../../shared/repoUrl';
 import { findLocalRepoForFullName, matchProviderRepository, prScopeFromLink, providerMatchesLink, selectHostingProvider } from '../../shared/prScope';
 import type {
-  AgentDetection, AgentKind, AiComposerGroup, AiRestructureGroup, GitflowBranchType, GitflowConfig, GitflowStatus, InteractiveRebaseStep,
-  ProviderConfig, ProviderKind, ProviderRepository, PullRequestOptions, RebasePreview, RepoSnapshot,
+  AgentKind, AiComposerGroup, AiRestructureGroup, FileDiff, GitflowBranchType, GitflowConfig, GitflowStatus,
+  GraphCommit, InteractiveRebaseStep, ProviderConfig, ProviderRepository, PullRequestIssueOption, PullRequestOptions,
+  PullRequestProjectFieldValue, PullRequestProjectOption, PullRequestUserOption, RebasePreview, RepoSnapshot,
 } from '../../shared/types';
 import { DEFAULT_GITFLOW } from '../../shared/defaults';
 import { activeRepo, ensureAiReady, confirmAiSend, requireRepo } from '../actions';
 import { Modal, Field, Check, Spinner } from './ui';
+import { FolderImportModal } from './FolderImportModal';
+import { MarkdownComposer } from './MarkdownComposer';
 
 function errMsg(err: unknown): string {
   if (err && typeof err === 'object') {
@@ -47,10 +75,14 @@ export function CustomModalHost() {
     case 'composer': return <ComposerModal data={modal.data ?? {}} />;
     case 'new-agent': return <NewAgentModal />;
     case 'pr-create': return <PrCreateModal data={modal.data ?? {}} />;
+    case 'pr-manage': return <PrManageModal data={modal.data ?? {}} />;
     case 'issue-create': return <IssueCreateModal data={modal.data ?? {}} />;
+    case 'issue-edit': return <IssueEditModal data={modal.data ?? {}} />;
+    case 'issue-manage': return <IssueManageModal data={modal.data ?? {}} />;
     case 'gitflow': return <GitflowModal />;
     case 'submodule-add': return <SubmoduleAddModal />;
     case 'provider-repos': return <ProviderReposModal data={modal.data ?? {}} />;
+    case 'folder-import': return <FolderImportModal data={modal.data ?? {}} />;
     default: return null;
   }
 }
@@ -808,21 +840,64 @@ function NewAgentModal() {
 
 void SlidersHorizontal;
 
-const EMPTY_PR_OPTIONS: PullRequestOptions = { users: [], labels: [], milestones: [], projects: [], issues: [] };
+const EMPTY_PR_OPTIONS: PullRequestOptions = {
+  users: [], labels: [], milestones: [], projects: [], issues: [],
+  teams: [], suggestedReviewers: [], templates: [], projectsError: null,
+};
+
+interface PrCreateDraftState {
+  title: string;
+  description: string;
+  source: string;
+  target: string;
+  reviewers: string[];
+  teamReviewers: string[];
+  assignees: string[];
+  labels: string[];
+  milestone: string;
+  projects: string[];
+  linkedIssues: string[];
+  draft: boolean;
+  maintainerCanModify: boolean;
+  headRepo: string;
+  selectedTemplate: string;
+  previousTemplateBody: string;
+  projectColumns: Record<string, string>;
+  projectFieldValues: Record<string, string>;
+  preparedBranch: string;
+  newBranchName: string;
+}
+
+const PR_CREATE_DRAFTS = new Map<string, PrCreateDraftState>();
 
 interface PickOption { value: string; label: string; hint?: string; color?: string }
 
-function MultiPick({ options, value, onChange, placeholder, emptyHint, loading = false }: {
+function MultiPick({ options, value, onChange, placeholder, emptyHint, loading = false, remoteSearch }: {
   options: PickOption[];
   value: string[];
   onChange: (next: string[]) => void;
   placeholder?: string;
   emptyHint?: string;
   loading?: boolean;
+  remoteSearch?: (query: string, page?: number) => Promise<PickOption[]>;
 }) {
   const [query, setQuery] = useState('');
+  const [remoteResults, setRemoteResults] = useState<PickOption[]>([]);
+  const [remoteBusy, setRemoteBusy] = useState(false);
+  const [remoteError, setRemoteError] = useState('');
+  const [remotePage, setRemotePage] = useState(1);
+  const [remoteHasMore, setRemoteHasMore] = useState(false);
+  const mergedOptions = useMemo(() => {
+    const map = new Map<string, PickOption>();
+    for (const o of [...options, ...remoteResults]) {
+      if (!o.value) continue;
+      if (!map.has(o.value)) map.set(o.value, o);
+    }
+    return [...map.values()];
+  }, [options, remoteResults]);
   if (loading) return <div className="row dim u-fs-12"><Spinner size={12} /> Loading choices…</div>;
-  if (options.length === 0) {
+  const canRemote = Boolean(remoteSearch);
+  if (options.length === 0 && !canRemote) {
     return (
       <>
         <input
@@ -835,14 +910,51 @@ function MultiPick({ options, value, onChange, placeholder, emptyHint, loading =
       </>
     );
   }
+  const runRemote = async (page = 1): Promise<void> => {
+    if (!remoteSearch) return;
+    setRemoteBusy(true); setRemoteError('');
+    try {
+      const results = await remoteSearch(query.trim(), page);
+      setRemoteResults((prev) => (page > 1 ? [...prev, ...results] : results));
+      setRemotePage(page);
+      setRemoteHasMore(results.length >= 50);
+    } catch (err) {
+      setRemoteError(errMsg(err));
+    } finally { setRemoteBusy(false); }
+  };
   const needle = query.trim().toLowerCase();
-  const shown = options.filter((o) => !needle || `${o.label} ${o.hint ?? ''} ${o.value}`.toLowerCase().includes(needle));
+  const shown = mergedOptions.filter((o) => !needle || `${o.label} ${o.hint ?? ''} ${o.value}`.toLowerCase().includes(needle));
   const toggle = (v: string): void => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   return (
     <div className="pr-pick">
-      {options.length > 6 && <input className="input sm" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter choices…" />}
+      {(mergedOptions.length > 6 || canRemote) && (
+        <div className="row u-gap-4">
+          <input
+            className="input sm u-flex-1" value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={canRemote ? 'Filter or search provider choices…' : 'Filter choices…'}
+            onKeyDown={(e) => { if (e.key === 'Enter' && canRemote) { e.preventDefault(); void runRemote(); } }}
+          />
+          {canRemote && (
+            <button type="button" className="mini-btn" disabled={remoteBusy} onClick={() => void runRemote()} title="Search choices on the provider">
+              {remoteBusy ? <Spinner size={11} /> : <Search size={11} />} Search provider
+            </button>
+          )}
+        </div>
+      )}
+      {remoteError && <div className="field-error">{remoteError}</div>}
+      {canRemote && remoteResults.length > 0 && (
+        <div className="row u-gap-4 u-mt-4">
+          <span className="field-hint grow">Loaded {remoteResults.length} provider result(s) (up to page {remotePage}).</span>
+          {remoteHasMore && (
+            <button type="button" className="mini-btn" disabled={remoteBusy} onClick={() => void runRemote(remotePage + 1)} title="Load the next provider page for this search">
+              {remoteBusy ? <Spinner size={11} /> : <Search size={11} />} Load more results
+            </button>
+          )}
+        </div>
+      )}
       <div className="pr-pick-list">
-        {shown.length === 0 && <div className="field-hint">No matching choices.</div>}
+        {shown.length === 0 && <div className="field-hint">{canRemote && query.trim() ? 'Press Search provider to search the server, or adjust the filter.' : 'No matching choices.'}</div>}
         {shown.map((o) => (
           <label key={o.value} className="checkbox pr-pick-row" title={o.hint || o.label}>
             <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
@@ -889,15 +1001,50 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [reviewers, setReviewers] = useState<string[]>([]);
+  const [teamReviewers, setTeamReviewers] = useState<string[]>([]);
   const [assignees, setAssignees] = useState<string[]>([]);
   const [labels, setLabels] = useState<string[]>([]);
   const [milestone, setMilestone] = useState('');
   const [projects, setProjects] = useState<string[]>([]);
-  const [linkedIssue, setLinkedIssue] = useState('');
+  const [linkedIssues, setLinkedIssues] = useState<string[]>([]);
   const [prOptions, setPrOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState('');
   const [draft, setDraft] = useState(false);
+  const [maintainerCanModify, setMaintainerCanModify] = useState(true);
+  const [headRepo, setHeadRepo] = useState('');
+  const [newLabelName, setNewLabelName] = useState('');
+  const [newLabelColor, setNewLabelColor] = useState('7c3aed');
+  const [labelBusy, setLabelBusy] = useState('');
+  const [labelError, setLabelError] = useState('');
+  const [milestoneFormOpen, setMilestoneFormOpen] = useState(false);
+  const [milestoneEditing, setMilestoneEditing] = useState<number | null>(null);
+  const [milestoneTitle, setMilestoneTitle] = useState('');
+  const [milestoneDescription, setMilestoneDescription] = useState('');
+  const [milestoneDueOn, setMilestoneDueOn] = useState('');
+  const [milestoneState, setMilestoneState] = useState('open');
+  const [milestoneBusy, setMilestoneBusy] = useState('');
+  const [milestoneError, setMilestoneError] = useState('');
+  const [projectColumns, setProjectColumns] = useState<Record<string, string>>({});
+  const [projectFieldValues, setProjectFieldValues] = useState<Record<string, string>>({});
+  const [issueQuery, setIssueQuery] = useState('');
+  const [issueSearching, setIssueSearching] = useState(false);
+  const [issueResults, setIssueResults] = useState<PullRequestIssueOption[]>([]);
+  const [milestoneQuery, setMilestoneQuery] = useState('');
+  const [milestoneSearching, setMilestoneSearching] = useState(false);
+  const [manualIssueRef, setManualIssueRef] = useState('');
+  const [selectedTemplate, setSelectedTemplate] = useState('');
+  const [previousTemplateBody, setPreviousTemplateBody] = useState('');
+  const [compareBase, setCompareBase] = useState('');
+  const [compareHead, setCompareHead] = useState('');
+  const [comparison, setComparison] = useState<{ commits: GraphCommit[]; files: FileDiff[] } | null>(null);
+  const [selectedCommits, setSelectedCommits] = useState<string[]>([]);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState('');
+  const [newBranchName, setNewBranchName] = useState('');
+  const [prepareBusy, setPrepareBusy] = useState('');
+  const [prepareError, setPrepareError] = useState('');
+  const [preparedBranch, setPreparedBranch] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -906,6 +1053,10 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
   const repoTouched = useRef(false);
   const targetTouched = useRef(Boolean(String(data.targetBranch ?? '')));
   const optionsRepoRef = useRef('');
+  const draftKey = providerId && repoFull ? `${providerId}:${repoFull.toLowerCase()}` : '';
+  const draftKeyRef = useRef('');
+  const skipDraftSaveRef = useRef('');
+  const draftReadyRef = useRef(false);
 
   const storedSnap = localRepo ? s.repoStates[localRepo] : undefined;
   const knownLocal = s.knownRepos.find((r) => r.path.toLowerCase() === localRepo.toLowerCase());
@@ -964,7 +1115,10 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     const previous = optionsRepoRef.current;
     optionsRepoRef.current = repoFull;
     if (previous && previous !== repoFull) {
-      setReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssue('');
+      setReviewers([]); setTeamReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssues([]);
+      setProjectColumns({}); setProjectFieldValues({}); setIssueResults([]); setIssueQuery('');
+      setSelectedTemplate(''); setPreviousTemplateBody(''); setMilestoneFormOpen(false);
+      setComparison(null); setSelectedCommits([]); setPreparedBranch('');
     }
     if (!providerId || !repoFull) {
       setPrOptions(EMPTY_PR_OPTIONS); setOptionsError(''); setOptionsLoading(false);
@@ -981,6 +1135,11 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
           milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
           projects: Array.isArray(opts?.projects) ? opts.projects : [],
           issues: Array.isArray(opts?.issues) ? opts.issues : [],
+          teams: Array.isArray(opts?.teams) ? opts.teams : [],
+          suggestedReviewers: Array.isArray(opts?.suggestedReviewers) ? opts.suggestedReviewers : [],
+          templates: Array.isArray(opts?.templates) ? opts.templates : [],
+          issueTypes: Array.isArray(opts?.issueTypes) ? opts.issueTypes : [],
+          projectsError: typeof opts?.projectsError === 'string' && opts.projectsError ? opts.projectsError : null,
         });
       })
       .catch((err) => { if (!cancelled) { setPrOptions(EMPTY_PR_OPTIONS); setOptionsError(errMsg(err)); } })
@@ -988,19 +1147,186 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     return () => { cancelled = true; };
   }, [providerId, repoFull]);
 
-  const userOptions = useMemo<PickOption[]>(() => prOptions.users.map((u) => ({
-    value: u.login,
-    label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login,
-    hint: u.name ?? u.login,
-  })), [prOptions.users]);
+  // Preserve PR metadata selections when the dialog is closed and reopened.
+  useEffect(() => {
+    if (!draftKey) return;
+    if (draftKeyRef.current === draftKey) return;
+    draftKeyRef.current = draftKey;
+    const saved = PR_CREATE_DRAFTS.get(draftKey);
+    if (!saved) { draftReadyRef.current = true; return; }
+    skipDraftSaveRef.current = draftKey;
+    setTitle(saved.title);
+    setDescription(saved.description);
+    setSource(saved.source);
+    setTarget(saved.target);
+    setReviewers(saved.reviewers);
+    setTeamReviewers(saved.teamReviewers);
+    setAssignees(saved.assignees);
+    setLabels(saved.labels);
+    setMilestone(saved.milestone);
+    setProjects(saved.projects);
+    setLinkedIssues(saved.linkedIssues);
+    setDraft(saved.draft);
+    setMaintainerCanModify(saved.maintainerCanModify);
+    setHeadRepo(saved.headRepo);
+    setSelectedTemplate(saved.selectedTemplate);
+    setPreviousTemplateBody(saved.previousTemplateBody);
+    setProjectColumns(saved.projectColumns);
+    setProjectFieldValues(saved.projectFieldValues);
+    setPreparedBranch(saved.preparedBranch);
+    setNewBranchName(saved.newBranchName);
+    draftReadyRef.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftKey || draftKeyRef.current !== draftKey || !draftReadyRef.current) return;
+    if (skipDraftSaveRef.current === draftKey) { skipDraftSaveRef.current = ''; return; }
+    PR_CREATE_DRAFTS.set(draftKey, {
+      title, description, source, target, reviewers, teamReviewers, assignees, labels, milestone, projects,
+      linkedIssues, draft, maintainerCanModify, headRepo, selectedTemplate, previousTemplateBody,
+      projectColumns, projectFieldValues, preparedBranch, newBranchName,
+    });
+  }, [draftKey, title, description, source, target, reviewers, teamReviewers, assignees, labels, milestone, projects,
+    linkedIssues, draft, maintainerCanModify, headRepo, selectedTemplate, previousTemplateBody, projectColumns,
+    projectFieldValues, preparedBranch, newBranchName]);
+
+  const suggestedReviewers = useMemo(() => prOptions.suggestedReviewers ?? [], [prOptions.suggestedReviewers]);
+
+  const userOptions = useMemo<PickOption[]>(() => {
+    const map = new Map<string, PickOption>();
+    for (const u of prOptions.users) {
+      map.set(u.login, {
+        value: u.login,
+        label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login,
+        hint: u.name ?? u.login,
+      });
+    }
+    for (const s of suggestedReviewers) {
+      if (!s.login || map.has(s.login)) continue;
+      map.set(s.login, {
+        value: s.login,
+        label: `${s.login} · CODEOWNERS`,
+        hint: s.pattern ? `CODEOWNERS: ${s.pattern}` : 'Suggested by CODEOWNERS',
+      });
+    }
+    return [...map.values()];
+  }, [prOptions.users, suggestedReviewers]);
+
+  const teamOptions = useMemo<PickOption[]>(() => {
+    const map = new Map<string, PickOption>();
+    for (const t of prOptions.teams ?? []) {
+      map.set(t.slug, {
+        value: t.slug,
+        label: t.name && t.name !== t.slug ? `${t.name} (${t.slug})` : t.slug,
+        hint: t.description ?? (t.org ? `${t.org}/${t.slug}` : t.slug),
+      });
+    }
+    for (const s of suggestedReviewers) {
+      if (!s.team || map.has(s.team)) continue;
+      map.set(s.team, {
+        value: s.team,
+        label: `${s.teamOwner ? `${s.teamOwner}/` : ''}${s.team} · CODEOWNERS`,
+        hint: s.pattern ? `CODEOWNERS: ${s.pattern}` : 'Suggested team',
+      });
+    }
+    return [...map.values()];
+  }, [prOptions.teams, suggestedReviewers]);
 
   const labelOptions = useMemo<PickOption[]>(() => prOptions.labels.map((l) => ({
     value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
   })), [prOptions.labels]);
 
   const projectOptions = useMemo<PickOption[]>(() => prOptions.projects.map((p) => ({
-    value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+    value: p.id,
+    label: p.name,
+    hint: p.kind === 'v2'
+      ? `GitHub Projects (v2)${p.fields?.length ? ` · ${p.fields.length} field(s)` : ''}`
+      : `Classic project${p.columns?.length ? ` · ${p.columns.length} column(s)` : ''}`,
   })), [prOptions.projects]);
+
+  const issueOptions = useMemo<PickOption[]>(() => {
+    const map = new Map<string, PickOption>();
+    const add = (item: PullRequestIssueOption): void => {
+      const repo = item.repoFullName || repoFull;
+      const sameRepo = !repo || repo.toLowerCase() === repoFull.toLowerCase();
+      const value = sameRepo ? `#${item.number}` : `${repo}#${item.number}`;
+      if (map.has(value)) return;
+      map.set(value, { value, label: `#${item.number} ${item.title}`, hint: sameRepo ? repoFull : repo });
+    };
+    for (const item of prOptions.issues) add(item);
+    for (const item of issueResults) add(item);
+    return [...map.values()];
+  }, [prOptions.issues, issueResults, repoFull]);
+
+  const searchOptionItems = async (kind: string, query: string, page = 1): Promise<Record<string, unknown>[]> => {
+    if (!providerId || !repoFull) return [];
+    const res = await window.atlas.providers.invoke('searchPullRequestOptions', {
+      id: providerId, repoFullName: repoFull, kind, query, page, perPage: 50,
+    });
+    return res.items;
+  };
+
+  const remoteUsers = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchOptionItems('users', query, page);
+    return items.map((raw) => {
+      const u = raw as unknown as PullRequestUserOption;
+      const login = u.login || '';
+      return { value: login, label: u.name && u.name !== login ? `${login} — ${u.name}` : login, hint: u.name ?? login };
+    }).filter((o) => o.value);
+  };
+
+  const remoteTeams = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchOptionItems('teams', query, page);
+    return items.map((raw) => {
+      const t = raw as { slug?: string; name?: string; description?: string; org?: string };
+      const slug = t.slug || '';
+      return { value: slug, label: t.name && t.name !== slug ? `${t.name} (${slug})` : slug, hint: t.description ?? (t.org ? `${t.org}/${slug}` : slug) };
+    }).filter((o) => o.value);
+  };
+
+  const remoteLabels = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchOptionItems('labels', query, page);
+    return items.map((raw) => {
+      const l = raw as { name?: string; color?: string; description?: string };
+      const name = l.name || '';
+      return { value: name, label: name, hint: l.description ?? name, color: l.color };
+    }).filter((o) => o.value);
+  };
+
+  const remoteProjects = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchOptionItems('projects', query, page);
+    const found = items as unknown as PullRequestProjectOption[];
+    setPrOptions((prev) => {
+      const map = new Map<string, PullRequestProjectOption>();
+      for (const p of prev.projects ?? []) map.set(p.id, p);
+      for (const p of found) if (p?.id) map.set(p.id, p);
+      return { ...prev, projects: [...map.values()] };
+    });
+    return found.map((p) => ({
+      value: p.id, label: p.name,
+      hint: p.kind === 'v2' ? `GitHub Projects (v2)${p.fields?.length ? ` — ${p.fields.length} field(s)` : ''}` : `Classic project${p.columns?.length ? ` — ${p.columns.length} column(s)` : ''}`,
+    }));
+  };
+
+  const searchMilestonesOnProvider = async (): Promise<void> => {
+    setMilestoneSearching(true);
+    try {
+      const items = await searchOptionItems('milestones', milestoneQuery.trim());
+      setPrOptions((prev) => {
+        const map = new Map<number, PullRequestOptions['milestones'][number]>();
+        for (const m of prev.milestones ?? []) map.set(m.number, m);
+        for (const raw of items) {
+          const m = raw as { number?: number; title?: string; state?: string; description?: string };
+          if (!m.number || !m.title) continue;
+          map.set(m.number, { ...(map.get(m.number) ?? { title: m.title }), ...m, number: m.number, title: m.title });
+        }
+        return { ...prev, milestones: [...map.values()].sort((a, b) => a.title.localeCompare(b.title)) };
+      });
+      s.toast('success', 'Milestones searched', `${items.length} milestone(s) loaded from provider`);
+    } catch (err) {
+      s.toast('error', 'Milestone search failed', errMsg(err));
+    } finally { setMilestoneSearching(false); }
+  };
 
   const localBranchNames = useMemo(() => {
     if (!localSnap) return [] as string[];
@@ -1089,7 +1415,10 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     setRepoFull('');
     setTarget('');
     setRepos([]);
-    setReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssue('');
+    setReviewers([]); setTeamReviewers([]); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setLinkedIssues([]);
+    setProjectColumns({}); setProjectFieldValues({}); setIssueResults([]); setIssueQuery('');
+    setSelectedTemplate(''); setPreviousTemplateBody(''); setMilestoneFormOpen(false);
+    setComparison(null); setSelectedCommits([]); setPreparedBranch('');
   };
 
   const onRepoChange = (fullName: string): void => {
@@ -1124,6 +1453,172 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     setTarget(value);
   };
 
+  const createLabelInline = async (): Promise<void> => {
+    const name = newLabelName.trim();
+    if (!providerId || !repoFull || !name) return;
+    if ((prOptions.labels ?? []).some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+      setLabels((prev) => (prev.includes(name) ? prev : [...prev, name]));
+      setNewLabelName('');
+      return;
+    }
+    setLabelBusy('create'); setLabelError('');
+    try {
+      const created = await window.atlas.providers.invoke('createLabel', {
+        id: providerId, repoFullName: repoFull, name, color: newLabelColor.trim() || undefined,
+      });
+      setPrOptions((prev) => ({
+        ...prev,
+        labels: [...(prev.labels ?? []).filter((l) => l.name.toLowerCase() !== created.name.toLowerCase()), created],
+      }));
+      setLabels((prev) => (prev.includes(created.name) ? prev : [...prev, created.name]));
+      setNewLabelName('');
+      s.toast('success', 'Label created', created.name);
+    } catch (err) {
+      setLabelError(errMsg(err));
+    } finally { setLabelBusy(''); }
+  };
+
+  const openNewMilestone = (): void => {
+    setMilestoneEditing(null); setMilestoneTitle(''); setMilestoneDescription('');
+    setMilestoneDueOn(''); setMilestoneState('open'); setMilestoneError(''); setMilestoneFormOpen(true);
+  };
+
+  const openEditMilestone = (): void => {
+    const current = (prOptions.milestones ?? []).find((m) => String(m.number) === milestone);
+    if (!current) return;
+    setMilestoneEditing(current.number); setMilestoneTitle(current.title);
+    setMilestoneDescription(current.description ?? ''); setMilestoneDueOn((current.dueOn ?? '').slice(0, 10));
+    setMilestoneState(current.state === 'closed' ? 'closed' : 'open'); setMilestoneError(''); setMilestoneFormOpen(true);
+  };
+
+  const saveMilestoneInline = async (): Promise<void> => {
+    if (!providerId || !repoFull) return;
+    if (!milestoneTitle.trim()) { setMilestoneError('Enter a milestone title.'); return; }
+    setMilestoneBusy('save'); setMilestoneError('');
+    try {
+      const saved = await window.atlas.providers.invoke('saveMilestone', {
+        id: providerId, repoFullName: repoFull, number: milestoneEditing ?? undefined,
+        title: milestoneTitle.trim(), description: milestoneDescription.trim() || undefined,
+        dueOn: milestoneDueOn.trim() || undefined, state: milestoneState,
+      });
+      setPrOptions((prev) => {
+        const others = (prev.milestones ?? []).filter((m) => m.number !== saved.number);
+        const next = [...others, saved].sort((a, b) => a.title.localeCompare(b.title));
+        return { ...prev, milestones: next };
+      });
+      setMilestone(String(saved.number));
+      setMilestoneFormOpen(false);
+      s.toast('success', milestoneEditing ? 'Milestone updated' : 'Milestone created', saved.title);
+    } catch (err) {
+      setMilestoneError(errMsg(err));
+    } finally { setMilestoneBusy(''); }
+  };
+
+  const searchIssuesForPicker = async (): Promise<void> => {
+    if (!providerId || !repoFull) return;
+    setIssueSearching(true);
+    try {
+      const res = await window.atlas.providers.invoke('searchPullRequestIssues', {
+        id: providerId, repoFullName: repoFull, query: issueQuery.trim(),
+      });
+      setIssueResults((prev) => {
+        const map = new Map<string, PullRequestIssueOption>();
+        for (const item of [...res, ...prev]) map.set(`${item.repoFullName ?? ''}#${item.number}`, item);
+        return [...map.values()];
+      });
+    } catch (err) {
+      s.toast('error', 'Issue search failed', errMsg(err));
+    } finally { setIssueSearching(false); }
+  };
+
+  const addManualIssueRef = (): void => {
+    const raw = manualIssueRef.trim();
+    if (!raw) return;
+    let ref = raw;
+    if (/^\d+$/.test(raw)) ref = `#${raw}`;
+    else if (/^#\d+$/.test(raw)) ref = raw;
+    else if (/^[^#\s]+\/[^#\s]+#\d+$/.test(raw)) ref = raw;
+    else {
+      s.toast('warning', 'Invalid issue reference', 'Use #123 or owner/repo#123.');
+      return;
+    }
+    setLinkedIssues((prev) => (prev.includes(ref) ? prev : [...prev, ref]));
+    setManualIssueRef('');
+  };
+
+  const onTemplateChange = async (path: string): Promise<void> => {
+    if (!path) { setSelectedTemplate(''); return; }
+    const template = (prOptions.templates ?? []).find((t) => t.path === path);
+    if (!template) return;
+    if (description.trim() && description !== previousTemplateBody) {
+      const ok = await s.confirmDialog({
+        title: 'Replace description with template?',
+        message: `Applying “${template.name}” replaces the current description text.`,
+        confirmLabel: 'Use template',
+        onConfirm: async () => {},
+      }).catch(() => false);
+      if (!ok) return;
+    }
+    setSelectedTemplate(path);
+    setDescription(template.body);
+    setPreviousTemplateBody(template.body);
+  };
+
+  const runCompare = async (): Promise<void> => {
+    if (!localRepo) { setCompareError('Choose a local checkout first.'); return; }
+    const from = compareBase.trim() || target.trim();
+    const to = compareHead.trim() || source.trim();
+    if (!from || !to) { setCompareError('Set source and target branches (or explicit compare refs).'); return; }
+    setCompareLoading(true); setCompareError(''); setPrepareError('');
+    try {
+      const res = await window.atlas.git.invoke(localRepo, 'compareRefs', { from, to });
+      const commits = Array.isArray(res.commits) ? res.commits : [];
+      const files = Array.isArray(res.files) ? res.files : [];
+      setComparison({ commits, files });
+      setSelectedCommits(commits.map((c) => c.sha));
+      const suggested = `pr/${(source || 'changes').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'changes'}`;
+      setNewBranchName((prev) => prev || suggested);
+    } catch (err) {
+      setComparison(null); setCompareError(errMsg(err));
+    } finally { setCompareLoading(false); }
+  };
+
+  const prepareBranch = async (): Promise<void> => {
+    if (!localRepo) { setPrepareError('Choose a local checkout first.'); return; }
+    if (!comparison || comparison.commits.length === 0) { setPrepareError('Compare a range with commits first.'); return; }
+    const branch = newBranchName.trim();
+    if (!branch) { setPrepareError('Enter a new branch name.'); return; }
+    const from = compareBase.trim() || target.trim();
+    if (!from) { setPrepareError('Set a compare base / target branch.'); return; }
+    const chosen = new Set(selectedCommits);
+    const shas = [...comparison.commits].filter((c) => chosen.has(c.sha)).map((c) => c.sha).reverse();
+    if (!shas.length) { setPrepareError('Select at least one commit to cherry-pick.'); return; }
+    setPrepareBusy('prepare'); setPrepareError('');
+    try {
+      await window.atlas.git.invoke(localRepo, 'createBranch', { name: branch, startPoint: from, checkout: true });
+      let snap: RepoSnapshot;
+      try {
+        snap = await window.atlas.git.invoke(localRepo, 'cherryPick', { shas });
+      } catch (err) {
+        throw new Error(`Cherry-pick failed: ${errMsg(err)}`);
+      }
+      if (snap.operation && snap.operation.kind) {
+        throw new Error(`Cherry-pick paused (${snap.operation.kind}) with conflicts. Resolve them in the repository before creating the PR.`);
+      }
+      const remoteName = localSnap?.remotes?.[0]?.name || 'origin';
+      const pushed = await window.atlas.git.invoke(localRepo, 'push', { remote: remoteName, branch, remoteBranch: branch, setUpstream: true });
+      setLocalSnap(pushed);
+      setSource(branch);
+      setHeadRepo('');
+      setPreparedBranch(branch);
+      setComparison(null);
+      setSelectedCommits([]);
+      s.toast('success', 'PR branch prepared', `${shas.length} commit(s) cherry-picked onto ${branch} and pushed.`);
+    } catch (err) {
+      setPrepareError(errMsg(err));
+    } finally { setPrepareBusy(''); }
+  };
+
   const aiGenerate = async (kind: 'title' | 'body'): Promise<void> => {
     if (!localRepo) { s.toast('info', 'Choose a local repository', 'Select a local checkout of this repository to give the AI real commit/diff context.'); return; }
     if (!source.trim() || !target.trim()) { s.toast('warning', 'Branch names required', 'Enter the source and target branch names first.'); return; }
@@ -1143,22 +1638,74 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     if (!repoFull) { setError('Select a repository.'); return; }
     if (!title.trim() || !source.trim() || !target.trim()) { setError('Repository, source branch, target branch and title are required.'); return; }
     if (source.trim() === target.trim()) { setError('Source and target branches must be different. Choose another target branch.'); return; }
-    const issueRaw = linkedIssue.trim().replace(/^#/, '');
-    const linkedIssueNum = issueRaw ? Number(issueRaw) : null;
-    if (issueRaw && (!Number.isInteger(linkedIssueNum) || (linkedIssueNum ?? 0) <= 0)) { setError('Enter a valid linked issue number (for example 42).'); return; }
+    const linkedRefs: { repoFullName: string; number: number }[] = [];
+    for (const rawRef of linkedIssues) {
+      const ref = rawRef.trim();
+      if (!ref) continue;
+      let repoPart = repoFull;
+      let numberPart = ref.replace(/^#/, '');
+      const hash = ref.lastIndexOf('#');
+      if (hash > 0) {
+        repoPart = ref.slice(0, hash).trim();
+        numberPart = ref.slice(hash + 1).trim();
+      }
+      const numValue = Number(numberPart);
+      if (!Number.isInteger(numValue) || numValue <= 0) { setError(`Enter a valid issue reference (for example #42 or owner/repo#7): ${ref}`); return; }
+      if (!linkedRefs.some((x) => x.number === numValue && x.repoFullName.toLowerCase() === repoPart.toLowerCase())) {
+        linkedRefs.push({ repoFullName: repoPart, number: numValue });
+      }
+    }
+    const firstSameRepoIssue = linkedRefs.find((x) => x.repoFullName.toLowerCase() === repoFull.toLowerCase());
     const projectSelections = projects.map((id) => {
       const option = prOptions.projects.find((p) => p.id === id);
-      return { id, kind: option?.kind, columnId: option?.columnId };
+      if (option?.kind === 'classic') {
+        const columnId = projectColumns[id] || option.columnId || option.columns?.[0]?.id;
+        return { id, kind: option.kind, columnId };
+      }
+      const fieldValues: PullRequestProjectFieldValue[] = [];
+      for (const field of option?.fields ?? []) {
+        const raw = projectFieldValues[`${id}:${field.id}`];
+        if (raw === undefined || raw === '') continue;
+        const dataType = (field.dataType ?? '').toUpperCase();
+        if (field.options && field.options.length > 0) {
+          fieldValues.push({ fieldId: field.id, type: field.dataType, optionId: raw });
+        } else if (field.iterations && field.iterations.length > 0) {
+          fieldValues.push({ fieldId: field.id, type: field.dataType, iterationId: raw });
+        } else if (dataType === 'NUMBER') {
+          const numeric = Number(raw);
+          if (Number.isFinite(numeric)) fieldValues.push({ fieldId: field.id, type: field.dataType, number: numeric });
+        } else if (dataType === 'DATE') {
+          fieldValues.push({ fieldId: field.id, type: field.dataType, date: raw });
+        } else {
+          fieldValues.push({ fieldId: field.id, type: field.dataType, text: raw });
+        }
+      }
+      return { id, kind: option?.kind ?? 'v2', fieldValues };
     });
     setBusy('create'); setError('');
     try {
+      if (localRepo && source.trim() && target.trim()) {
+        try {
+          const preview = await window.atlas.git.invoke(localRepo, 'previewMerge', { base: target.trim(), head: source.trim() });
+          const conflicts: string[] = Array.isArray((preview as { conflicts?: unknown })?.conflicts) ? ((preview as { conflicts: unknown[] }).conflicts).map(String) : [];
+          if ((preview as { clean?: boolean })?.clean === false && conflicts.length > 0) {
+            setError(`Merge conflicts detected between "${source.trim()}" and "${target.trim()}" in ${conflicts.slice(0, 8).join(', ')}${conflicts.length > 8 ? ` (+${conflicts.length - 8} more)` : ''}. Resolve them locally before creating the pull request.`);
+            return;
+          }
+        } catch { /* merge preview unavailable for older Git or missing local refs; provider validation still applies */ }
+      }
       const pr = await window.atlas.providers.invoke('createPullRequest', { id: providerId, input: {
         repoFullName: repoFull, title: title.trim(), description, sourceBranch: source.trim(), targetBranch: target.trim(),
-        draft, reviewers, assignees, labels,
+        draft, reviewers, teamReviewers, assignees, labels,
         milestone: milestone ? Number(milestone) : undefined,
         projects: projectSelections,
-        linkedIssue: linkedIssueNum,
+        linkedIssues: linkedRefs,
+        linkedIssue: firstSameRepoIssue?.number ?? null,
+        headRepo: headRepo.trim() || undefined,
+        maintainerCanModify,
+        templatePath: selectedTemplate || undefined,
       } });
+      if (draftKey) PR_CREATE_DRAFTS.delete(draftKey);
       s.closeCustomModal();
       s.toast('success', 'Pull request created', `#${pr.number} ${pr.title}`);
       window.dispatchEvent(new CustomEvent('atlas:pr-created', { detail: { providerId, repoFullName: repoFull, number: pr.number } }));
@@ -1211,16 +1758,25 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
             </select>
           </Field>
         </div>
-        <Field label="Source branch (head)" hint={matchingScope ? 'Preselected from your local checkout. Push it first if it is not on the remote yet.' : 'Choose the branch with your changes.'}>
-          {sourceOptions.length > 0 ? (
+        <Field label="Head repository / fork (optional)" hint="For cross-repository PRs enter forkOwner/repo. Head is sent as forkOwner:branch with head_repo set.">
+          <input className="input" value={headRepo} onChange={(e) => setHeadRepo(e.target.value)} placeholder="forkOwner/repo" />
+        </Field>
+        <Field label="Source branch (head)" hint={headRepo.trim() ? 'Branch in the fork/head repository. Type or pick a local branch name.' : matchingScope ? 'Preselected from your local checkout. Push it first if it is not on the remote yet.' : 'Choose the branch with your changes.'}>
+          {sourceOptions.length > 0 && !headRepo.trim() ? (
             <select className="select" value={source} onChange={(e) => changeSource(e.target.value)}>
               {!source && <option value="">Select source branch…</option>}
               {sourceOptions.map((b) => <option key={b} value={b}>{b}{b === localSnap?.head.branch ? ' (current)' : ''}{isLocalOnlyBranch(b) ? ' (local only — push first)' : ''}</option>)}
             </select>
           ) : (
-            <input className="input" value={source} onChange={(e) => changeSource(e.target.value)} placeholder="feature/my-change" />
+            <>
+              <input className="input" list="pr-source-branch-options" value={source} onChange={(e) => changeSource(e.target.value)} placeholder="feature/my-change" />
+              <datalist id="pr-source-branch-options">
+                {sourceOptions.map((b) => <option key={b} value={b} />)}
+              </datalist>
+            </>
           )}
-          {sourceLocalOnly && <div className="field-hint u-color-warning">This branch exists only in your local checkout. Push it to GitHub before creating the PR.</div>}
+          {sourceLocalOnly && !headRepo.trim() && source !== preparedBranch && <div className="field-hint u-color-warning">This branch exists only in your local checkout. Push it to GitHub before creating the PR.</div>}
+          {headRepo.trim() && <div className="field-hint">Head sent as <code>{headRepo.trim().split('/')[0] || 'fork'}:{source || 'branch'}</code> with <code>head_repo={headRepo.trim()}</code>.</div>}
         </Field>
         <Field label="Target branch (base)" hint="Defaults to the repository default branch when available; pick another base branch if needed.">
           {targetOptions.length > 0 ? (
@@ -1250,43 +1806,487 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
             <button className="mini-btn accent" disabled={aiBusy !== ''} onClick={() => void aiGenerate('body')}>{aiBusy === 'body' ? <Spinner size={12} /> : <Sparkles size={12} />} AI description</button>
           </div>
         </div>
+        {(prOptions.templates ?? []).length > 0 && (
+          <div className="span2">
+            <Field label="Pull request template" hint={`Detected ${(prOptions.templates ?? []).length} template(s) in the repository. Choosing one fills the description; edits are preserved unless you pick another template.`}>
+              <select className="select" value={selectedTemplate} onChange={(e) => void onTemplateChange(e.target.value)}>
+                <option value="">No template</option>
+                {(prOptions.templates ?? []).map((t) => <option key={t.path} value={t.path}>{t.name} — {t.path}</option>)}
+              </select>
+            </Field>
+          </div>
+        )}
+        {localRepo && (
+          <div className="span2 pr-compare-box">
+            <div className="row wrap u-gap-6">
+              <b>Compare commits / prepare PR branch</b>
+              <span className="field-hint grow">Compare a commit range in {localName}, pick commits to cherry-pick onto a new branch, push it, and use that branch as the PR source.</span>
+            </div>
+            <div className="row wrap u-gap-6 u-mt-6">
+              <input className="input sm u-flex-1" value={compareBase} onChange={(e) => setCompareBase(e.target.value)} placeholder={`Base ref (default ${target || 'target branch'})`} />
+              <input className="input sm u-flex-1" value={compareHead} onChange={(e) => setCompareHead(e.target.value)} placeholder={`Head ref (default ${source || 'source branch'})`} />
+              <button type="button" className="btn sm" disabled={compareLoading} onClick={() => void runCompare()}>
+                {compareLoading ? <Spinner size={12} /> : <GitCommitHorizontal size={12} />} Compare
+              </button>
+            </div>
+            {compareError && <div className="field-error">{compareError}</div>}
+            {comparison && (
+              <div className="pr-compare-results">
+                <div className="row wrap u-gap-6 u-mt-6">
+                  <span className="badge blue">{comparison.commits.length} commit(s)</span>
+                  <span className="badge">{comparison.files.length} file(s)</span>
+                  <button type="button" className="mini-btn" onClick={() => setSelectedCommits(comparison.commits.map((c) => c.sha))}>Select all</button>
+                  <button type="button" className="mini-btn" onClick={() => setSelectedCommits([])}>Clear</button>
+                </div>
+                <div className="pr-commit-list">
+                  {comparison.commits.length === 0 && <div className="field-hint">No commits in this range.</div>}
+                  {comparison.commits.map((c) => (
+                    <label key={c.sha} className="checkbox pr-pick-row" title={`${c.authorName} — ${c.subject}`}>
+                      <input type="checkbox" checked={selectedCommits.includes(c.sha)} onChange={() => setSelectedCommits((prev) => (prev.includes(c.sha) ? prev.filter((x) => x !== c.sha) : [...prev, c.sha]))} />
+                      <span className="mono u-fs-11">{shortSha(c.sha)}</span>
+                      <span className="u-flex-1 ellipsis">{c.subject}</span>
+                      <span className="dim u-fs-11">{c.authorName}</span>
+                    </label>
+                  ))}
+                </div>
+                {comparison.commits.length > 0 && (
+                  <div className="row wrap u-gap-6 u-mt-6">
+                    <input className="input sm u-flex-1" value={newBranchName} onChange={(e) => setNewBranchName(e.target.value)} placeholder="New PR branch name (e.g. pr/feature-x)" />
+                    <button type="button" className="btn sm" disabled={prepareBusy !== '' || selectedCommits.length === 0} onClick={() => void prepareBranch()}>
+                      {prepareBusy ? <Spinner size={12} /> : <GitBranch size={12} />} {prepareBusy ? 'Preparing…' : 'Cherry-pick & push branch'}
+                    </button>
+                  </div>
+                )}
+                {prepareError && <div className="field-error">{prepareError}</div>}
+                {preparedBranch && <div className="field-hint u-color-success">Prepared branch <b>{preparedBranch}</b> and selected it as the source branch.</div>}
+              </div>
+            )}
+          </div>
+        )}
         {optionsLoading && (
-          <div className="span2 row dim u-fs-11-5"><Spinner size={12} /> Loading reviewers, assignees, labels, milestones, projects and issues from {currentProvider?.label ?? 'provider'}…</div>
+          <div className="span2 row dim u-fs-11-5"><Spinner size={12} /> Loading reviewers, teams, assignees, labels, milestones, templates, projects and issues from {currentProvider?.label ?? 'provider'}…</div>
         )}
         {optionsError && (
           <div className="span2 notice warn u-fs-11-5"><AlertTriangle size={13} /><span>Could not load repository options: {optionsError}. Reviewers, assignees and labels can still be entered manually.</span></div>
         )}
-        <Field label="Reviewers" hint={prOptions.users.length ? 'Choose users to request reviews from.' : 'No collaborator list available; enter comma-separated usernames.'}>
-          <MultiPick options={userOptions} value={reviewers} onChange={setReviewers} loading={optionsLoading} placeholder="alice, bob" />
-        </Field>
-        <Field label="Assignees" hint={prOptions.users.length ? 'Choose users responsible for this pull request.' : 'No assignable-user list available; enter comma-separated usernames.'}>
-          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={optionsLoading} placeholder="alice, bob" />
-        </Field>
-        <Field label="Labels" hint={prOptions.labels.length ? 'Pick labels to apply to this pull request.' : 'No labels loaded; enter comma-separated label names.'}>
-          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={optionsLoading} placeholder="bug, frontend" />
-        </Field>
-        <Field label="Milestone" hint={prOptions.milestones.length ? 'Attach an open milestone.' : 'No open milestones available for this repository.'}>
-          {optionsLoading ? <div className="row dim u-fs-12"><Spinner size={12} /> Loading milestones…</div> : (
-            <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={prOptions.milestones.length === 0}>
-              <option value="">{prOptions.milestones.length ? 'No milestone' : 'No open milestones'}</option>
-              {prOptions.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
-            </select>
+        <Field label="Reviewers" hint={userOptions.length || teamOptions.length ? 'Choose users and/or teams to request reviews from.' : 'No collaborator or team list available; enter comma-separated usernames.'}>
+          <MultiPick options={userOptions} value={reviewers} onChange={setReviewers} loading={optionsLoading} placeholder="alice, bob" remoteSearch={remoteUsers} />
+          {teamOptions.length > 0 && (
+            <div className="u-mt-6">
+              <div className="field-hint">Teams</div>
+              <MultiPick options={teamOptions} value={teamReviewers} onChange={setTeamReviewers} loading={optionsLoading} placeholder="team-slug" remoteSearch={remoteTeams} />
+            </div>
+          )}
+          {suggestedReviewers.length > 0 && (
+            <div className="u-mt-6">
+              <div className="field-hint">Suggested reviewers from CODEOWNERS</div>
+              <div className="row wrap u-gap-4 u-mt-4">
+                {suggestedReviewers.slice(0, 12).map((sug, idx) => {
+                  const label = sug.login ? `@${sug.login}` : sug.team ? `@${sug.teamOwner ? `${sug.teamOwner}/` : ''}${sug.team}` : sug.email ?? '';
+                  if (!label) return null;
+                  const selected = sug.login ? reviewers.includes(sug.login) : sug.team ? teamReviewers.includes(sug.team) : false;
+                  return (
+                    <button
+                      key={`${label}-${idx}`} type="button" className={`mini-btn ${selected ? 'accent' : ''}`}
+                      title={sug.pattern ? `CODEOWNERS: ${sug.pattern}` : 'Suggested reviewer'}
+                      onClick={() => {
+                        if (sug.login) setReviewers((prev) => (prev.includes(sug.login!) ? prev.filter((x) => x !== sug.login) : [...prev, sug.login!]));
+                        else if (sug.team) setTeamReviewers((prev) => (prev.includes(sug.team!) ? prev.filter((x) => x !== sug.team) : [...prev, sug.team!]));
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </Field>
-        <Field label="Projects" hint={projectOptions.length ? 'Add the pull request to selected projects.' : 'No accessible projects found; check the token project permissions.'}>
+        <Field label="Assignees" hint={userOptions.length ? 'Choose users responsible for this pull request.' : 'No assignable-user list available; enter comma-separated usernames.'}>
+          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={optionsLoading} placeholder="alice, bob" remoteSearch={remoteUsers} />
+        </Field>
+        <Field label="Labels" hint={prOptions.labels.length ? 'Pick labels to apply to this pull request.' : 'No labels loaded; enter comma-separated label names.'}>
+          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={optionsLoading} placeholder="bug, frontend" remoteSearch={remoteLabels} />
+          <div className="row wrap u-gap-4 u-mt-4">
+            <input className="input sm u-flex-1" value={newLabelName} onChange={(e) => setNewLabelName(e.target.value)} placeholder="New label name" />
+            <input className="input sm" style={{ width: 88 }} value={newLabelColor} onChange={(e) => setNewLabelColor(e.target.value)} placeholder="color" title="Label color hex (e.g. 7c3aed)" />
+            <button type="button" className="mini-btn" disabled={!newLabelName.trim() || labelBusy !== ''} onClick={() => void createLabelInline()}>
+              {labelBusy ? <Spinner size={11} /> : <Plus size={11} />} Create label
+            </button>
+          </div>
+          {labelError && <div className="field-error">{labelError}</div>}
+        </Field>
+        <Field label="Milestone" hint={prOptions.milestones.length ? 'Attach an open milestone or create/edit one inline.' : 'No open milestones available; create one inline.'}>
+          <div className="row u-gap-4">
+            {optionsLoading ? <div className="row dim u-fs-12"><Spinner size={12} /> Loading milestones…</div> : (
+              <select className="select u-flex-1" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={prOptions.milestones.length === 0}>
+                <option value="">{prOptions.milestones.length ? 'No milestone' : 'No open milestones'}</option>
+                {prOptions.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+              </select>
+            )}
+            <button type="button" className="mini-btn" onClick={openNewMilestone} title="Create a new milestone inline"><Plus size={11} /> New</button>
+            <button type="button" className="mini-btn" disabled={!milestone} onClick={openEditMilestone} title="Edit selected milestone">Edit</button>
+          </div>
+          <div className="row wrap u-gap-4 u-mt-4">
+            <input className="input sm u-flex-1" value={milestoneQuery} onChange={(e) => setMilestoneQuery(e.target.value)} placeholder="Search milestones on provider…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void searchMilestonesOnProvider(); } }} />
+            <button type="button" className="mini-btn" disabled={milestoneSearching || !providerId || !repoFull} onClick={() => void searchMilestonesOnProvider()}>
+              {milestoneSearching ? <Spinner size={11} /> : <Search size={11} />} Search milestones
+            </button>
+          </div>
+          {milestoneFormOpen && (
+            <div className="pr-inline-card u-mt-6">
+              <div className="row wrap u-gap-4">
+                <input className="input sm u-flex-1" value={milestoneTitle} onChange={(e) => setMilestoneTitle(e.target.value)} placeholder="Milestone title" />
+                <input className="input sm" type="date" value={milestoneDueOn} onChange={(e) => setMilestoneDueOn(e.target.value)} title="Due date (optional)" />
+                {milestoneEditing !== null && (
+                  <select className="select sm" value={milestoneState} onChange={(e) => setMilestoneState(e.target.value)} title="Milestone state">
+                    <option value="open">Open</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                )}
+              </div>
+              <input className="input sm u-mt-4" value={milestoneDescription} onChange={(e) => setMilestoneDescription(e.target.value)} placeholder="Description (optional)" />
+              <div className="row u-gap-4 u-mt-4">
+                <button type="button" className="btn primary sm" disabled={milestoneBusy !== '' || !milestoneTitle.trim()} onClick={() => void saveMilestoneInline()}>
+                  {milestoneBusy ? <Spinner size={11} /> : null} {milestoneEditing !== null ? 'Save milestone' : 'Create milestone'}
+                </button>
+                <button type="button" className="btn sm" onClick={() => setMilestoneFormOpen(false)}>Cancel</button>
+              </div>
+              {milestoneError && <div className="field-error">{milestoneError}</div>}
+            </div>
+          )}
+        </Field>
+        <Field label="Projects" hint={projectOptions.length ? 'Add the pull request to selected projects, choose classic columns and set Projects v2 fields.' : 'No accessible projects found; check the token project permissions.'}>
+          {prOptions.projectsError && (
+            <div className="field-hint u-color-warning u-mb-4"><AlertTriangle size={11} /> Projects unavailable: {prOptions.projectsError}. GitHub Projects v2 requires token scopes such as <code>project</code> / <code>read:project</code>.</div>
+          )}
           {optionsLoading ? <div className="row dim u-fs-12"><Spinner size={12} /> Loading projects…</div> : projectOptions.length > 0 ? (
-            <MultiPick options={projectOptions} value={projects} onChange={setProjects} placeholder="Select projects…" />
+            <MultiPick options={projectOptions} value={projects} onChange={setProjects} placeholder="Select projects…" remoteSearch={remoteProjects} />
           ) : (
             <input className="input" disabled placeholder="No accessible projects" />
           )}
+          {projects.map((id) => {
+            const proj = prOptions.projects.find((p) => p.id === id);
+            if (!proj) return null;
+            if (proj.kind === 'classic') {
+              return (
+                <div key={id} className="pr-inline-card u-mt-6">
+                  <div className="field-hint">Target column for <b>{proj.name}</b></div>
+                  <select
+                    className="select sm u-mt-4"
+                    value={projectColumns[id] ?? proj.columnId ?? proj.columns?.[0]?.id ?? ''}
+                    onChange={(e) => setProjectColumns((prev) => ({ ...prev, [id]: e.target.value }))}
+                  >
+                    {(proj.columns ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+              );
+            }
+            return (
+              <div key={id} className="pr-inline-card u-mt-6">
+                <div className="field-hint">Projects v2 fields for <b>{proj.name}</b> (leave unchanged to skip)</div>
+                {(proj.fields ?? []).length === 0 && <div className="field-hint">No accessible custom fields.</div>}
+                {(proj.fields ?? []).map((field) => {
+                  const key = `${id}:${field.id}`;
+                  const value = projectFieldValues[key] ?? '';
+                  const setValue = (v: string): void => setProjectFieldValues((prev) => ({ ...prev, [key]: v }));
+                  if (field.options && field.options.length > 0) {
+                    return (
+                      <select key={key} className="select sm u-mt-4" value={value} onChange={(e) => setValue(e.target.value)}>
+                        <option value="">{field.name}: unchanged</option>
+                        {field.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                      </select>
+                    );
+                  }
+                  if (field.iterations && field.iterations.length > 0) {
+                    return (
+                      <select key={key} className="select sm u-mt-4" value={value} onChange={(e) => setValue(e.target.value)}>
+                        <option value="">{field.name}: unchanged</option>
+                        {field.iterations.map((it) => <option key={it.id} value={it.id}>{it.title || it.startDate || it.id}</option>)}
+                      </select>
+                    );
+                  }
+                  const dataType = (field.dataType ?? '').toUpperCase();
+                  if (dataType === 'DATE') {
+                    return <input key={key} className="input sm u-mt-4" type="date" value={value} onChange={(e) => setValue(e.target.value)} title={field.name} />;
+                  }
+                  if (dataType === 'NUMBER') {
+                    return <input key={key} className="input sm u-mt-4" type="number" value={value} onChange={(e) => setValue(e.target.value)} placeholder={`${field.name} (optional)`} />;
+                  }
+                  return <input key={key} className="input sm u-mt-4" value={value} onChange={(e) => setValue(e.target.value)} placeholder={`${field.name} (optional)`} />;
+                })}
+              </div>
+            );
+          })}
         </Field>
-        <Field label="Linked issue (Development)" hint="Adds “Closes #N” to the description on GitHub/GitLab so the issue is linked under Development.">
-          <input className="input" list="pr-linked-issue-options" value={linkedIssue} onChange={(e) => setLinkedIssue(e.target.value)} placeholder={prOptions.issues.length ? 'Search or type issue number' : 'Issue number (optional)'} inputMode="numeric" />
-          <datalist id="pr-linked-issue-options">
-            {prOptions.issues.map((i) => <option key={i.number} value={String(i.number)}>{`#${i.number} ${i.title}`}</option>)}
-          </datalist>
+        <Field label="Linked issues (Development)" hint="Pick one or more issues, including cross-repository references like owner/repo#123. Adds “Closes …” lines to the description.">
+          <MultiPick options={issueOptions} value={linkedIssues} onChange={setLinkedIssues} placeholder="#5, owner/repo#12" />
+          <div className="row wrap u-gap-4 u-mt-4">
+            <input
+              className="input sm u-flex-1" value={issueQuery} onChange={(e) => setIssueQuery(e.target.value)}
+              placeholder="Search issues across repositories…" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void searchIssuesForPicker(); } }}
+            />
+            <button type="button" className="mini-btn" disabled={issueSearching} onClick={() => void searchIssuesForPicker()}>
+              {issueSearching ? <Spinner size={11} /> : <Search size={11} />} Search issues
+            </button>
+          </div>
+          <div className="row wrap u-gap-4 u-mt-4">
+            <input
+              className="input sm u-flex-1" value={manualIssueRef} onChange={(e) => setManualIssueRef(e.target.value)}
+              placeholder="Or add reference: #42 or owner/repo#7"
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addManualIssueRef(); } }}
+            />
+            <button type="button" className="mini-btn" disabled={!manualIssueRef.trim()} onClick={addManualIssueRef}><Plus size={11} /> Add reference</button>
+          </div>
         </Field>
-<div className="span2"><Check label="Create as draft pull request" checked={draft} onChange={setDraft} /></div>
+        <div className="span2 u-d-flex u-gap-12 u-wrap-wrap">
+          <Check label="Create as draft pull request" checked={draft} onChange={setDraft} />
+          <Check label="Allow edits by maintainers (maintainer_can_modify)" checked={maintainerCanModify} onChange={setMaintainerCanModify} />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function PrManageModal({ data }: { data: Record<string, unknown> }) {
+  const s = useApp();
+  const providerId = String(data.providerId ?? '');
+  const repoFullName = String(data.repoFullName ?? '');
+  const number = Number(data.number ?? 0);
+  const initialReviewers = useMemo(() => (Array.isArray(data.requestedReviewers) ? data.requestedReviewers : Array.isArray(data.reviewers) ? data.reviewers : []).map(String), [data]);
+  const initialTeams = useMemo(() => (Array.isArray(data.requestedTeams) ? data.requestedTeams : []).map(String), [data]);
+  const initialAssignees = useMemo(() => (Array.isArray(data.assignees) ? data.assignees : []).map(String), [data]);
+  const initialLabels = useMemo(() => (Array.isArray(data.labels) ? data.labels : []).map(String), [data]);
+  const initialMilestoneTitle = String(data.milestone ?? '');
+  const initialProjects = useMemo<{ id: string; name?: string; kind?: 'classic' | 'v2'; columnId?: string }[]>(() => {
+    if (!Array.isArray(data.projects)) return [];
+    return data.projects.map((item) => {
+      if (typeof item === 'string') return { id: item };
+      const rec = item as Record<string, unknown>;
+      return {
+        id: String(rec.id ?? ''), name: typeof rec.name === 'string' ? rec.name : undefined,
+        kind: rec.kind === 'classic' ? 'classic' as const : 'v2' as const,
+        columnId: typeof rec.columnId === 'string' ? rec.columnId : undefined,
+      };
+    }).filter((p) => p.id);
+  }, [data]);
+  const [options, setOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
+  const [reviewers, setReviewers] = useState<string[]>(initialReviewers);
+  const [teamReviewers, setTeamReviewers] = useState<string[]>(initialTeams);
+  const [assignees, setAssignees] = useState<string[]>(initialAssignees);
+  const [labels, setLabels] = useState<string[]>(initialLabels);
+  const [milestone, setMilestone] = useState('');
+  const [projects, setProjects] = useState<string[]>(() => initialProjects.map((p) => p.id));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [milestoneQuery, setMilestoneQuery] = useState('');
+  const [milestoneSearchBusy, setMilestoneSearchBusy] = useState(false);
+  const [milestoneSearchError, setMilestoneSearchError] = useState('');
+
+  useEffect(() => {
+    if (!providerId || !repoFullName) { setOptionsLoading(false); return; }
+    let cancelled = false;
+    setOptionsLoading(true); setOptionsError('');
+    window.atlas.providers.invoke('getPullRequestOptions', { id: providerId, repoFullName })
+      .then((opts) => {
+        if (cancelled) return;
+        const next: PullRequestOptions = {
+          users: Array.isArray(opts?.users) ? opts.users : [],
+          labels: Array.isArray(opts?.labels) ? opts.labels : [],
+          milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
+          projects: Array.isArray(opts?.projects) ? opts.projects : [],
+          issues: Array.isArray(opts?.issues) ? opts.issues : [],
+          teams: Array.isArray(opts?.teams) ? opts.teams : [],
+          suggestedReviewers: Array.isArray(opts?.suggestedReviewers) ? opts.suggestedReviewers : [],
+          templates: Array.isArray(opts?.templates) ? opts.templates : [],
+        };
+        setOptions(next);
+        const match = next.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+        if (match) setMilestone(String(match.number));
+      })
+      .catch((err) => { if (!cancelled) setOptionsError(errMsg(err)); })
+      .finally(() => { if (!cancelled) setOptionsLoading(false); });
+    return () => { cancelled = true; };
+  }, [providerId, repoFullName, initialMilestoneTitle]);
+
+  const userOptions = useMemo<PickOption[]>(() => options.users.map((u) => ({
+    value: u.login, label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login, hint: u.name ?? u.login,
+  })), [options.users]);
+  const teamOptions = useMemo<PickOption[]>(() => (options.teams ?? []).map((t) => ({
+    value: t.slug, label: t.name && t.name !== t.slug ? `${t.name} (${t.slug})` : t.slug, hint: t.description ?? t.slug,
+  })), [options.teams]);
+  const labelOptions = useMemo<PickOption[]>(() => options.labels.map((l) => ({
+    value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
+  })), [options.labels]);
+  const projectOptions = useMemo<PickOption[]>(() => {
+    const map = new Map<string, PickOption>();
+    for (const p of options.projects) {
+      map.set(p.id, { value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project' });
+    }
+    for (const p of initialProjects) {
+      if (map.has(p.id)) continue;
+      map.set(p.id, { value: p.id, label: p.name ?? p.id, hint: 'Current project' });
+    }
+    return [...map.values()];
+  }, [options.projects, initialProjects]);
+
+  const searchManageOptions = async (kind: string, query: string, page = 1): Promise<Record<string, unknown>[]> => {
+    if (!providerId || !repoFullName) return [];
+    const res = await window.atlas.providers.invoke('searchPullRequestOptions', {
+      id: providerId, repoFullName, kind, query, page, perPage: 50,
+    });
+    return res.items;
+  };
+  const remoteManageUsers = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchManageOptions('users', query, page);
+    return items.map((raw) => {
+      const u = raw as unknown as PullRequestUserOption;
+      const login = u.login || '';
+      return { value: login, label: u.name && u.name !== login ? `${login} (${u.name})` : login, hint: u.name ?? login };
+    }).filter((o) => o.value);
+  };
+  const remoteManageTeams = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchManageOptions('teams', query, page);
+    return items.map((raw) => {
+      const t = raw as { slug?: string; name?: string; description?: string; org?: string };
+      const slug = t.slug || '';
+      return { value: slug, label: t.name && t.name !== slug ? `${t.name} (${slug})` : slug, hint: t.description ?? (t.org ? `${t.org}/${slug}` : slug) };
+    }).filter((o) => o.value);
+  };
+  const remoteManageLabels = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchManageOptions('labels', query, page);
+    return items.map((raw) => {
+      const l = raw as { name?: string; color?: string; description?: string };
+      const name = l.name || '';
+      return { value: name, label: name, hint: l.description ?? name, color: l.color };
+    }).filter((o) => o.value);
+  };
+  const remoteManageProjects = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchManageOptions('projects', query, page);
+    const found = items as unknown as PullRequestProjectOption[];
+    if (found.length) {
+      setOptions((prev) => {
+        const map = new Map<string, PullRequestProjectOption>();
+        for (const p of prev.projects ?? []) map.set(p.id, p);
+        for (const p of found) if (p?.id) map.set(p.id, p);
+        return { ...prev, projects: [...map.values()] };
+      });
+    }
+    return found.filter((p) => p?.id).map((p) => ({
+      value: p.id, label: p.name,
+      hint: p.kind === 'v2' ? `GitHub Projects (v2)${p.fields?.length ? ` - ${p.fields.length} field(s)` : ''}` : `Classic project${p.columns?.length ? ` - ${p.columns.length} column(s)` : ''}`,
+    }));
+  };
+  const searchManageMilestones = async (): Promise<void> => {
+    if (!providerId || !repoFullName) return;
+    setMilestoneSearchBusy(true); setMilestoneSearchError('');
+    try {
+      const items = await searchManageOptions('milestones', milestoneQuery.trim(), 1);
+      const loaded = items as unknown as { number?: number; title?: string; state?: string; description?: string }[];
+      setOptions((prev) => {
+        const map = new Map<number, PullRequestOptions['milestones'][number]>();
+        for (const m of prev.milestones ?? []) map.set(m.number, m);
+        for (const m of loaded) {
+          if (!m.number || !m.title) continue;
+          map.set(m.number, { ...(map.get(m.number) ?? { title: m.title }), ...m, number: m.number, title: m.title });
+        }
+        return { ...prev, milestones: [...map.values()].sort((a, b) => a.title.localeCompare(b.title)) };
+      });
+      s.toast('success', 'Milestones searched', `${loaded.length} milestone(s) loaded from provider`);
+    } catch (err) {
+      setMilestoneSearchError(errMsg(err));
+    } finally { setMilestoneSearchBusy(false); }
+  };
+  const manageRemote = Boolean(providerId && repoFullName);
+
+  const save = async (): Promise<void> => {
+    if (!providerId || !repoFullName || !number) return;
+    setBusy(true); setError('');
+    try {
+      const diff = (a: string[], b: string[]): { added: string[]; removed: string[] } => ({
+        added: b.filter((x) => !a.includes(x)),
+        removed: a.filter((x) => !b.includes(x)),
+      });
+      const rev = diff(initialReviewers, reviewers);
+      const team = diff(initialTeams, teamReviewers);
+      if (rev.added.length || team.added.length) {
+        await window.atlas.providers.invoke('requestPullRequestReviewers', { id: providerId, repoFullName, number, reviewers: rev.added, teamReviewers: team.added });
+      }
+      if (rev.removed.length || team.removed.length) {
+        await window.atlas.providers.invoke('removePullRequestReviewers', { id: providerId, repoFullName, number, reviewers: rev.removed, teamReviewers: team.removed });
+      }
+      const asg = diff(initialAssignees, assignees);
+      if (asg.added.length) await window.atlas.providers.invoke('addPullRequestAssignees', { id: providerId, repoFullName, number, assignees: asg.added });
+      if (asg.removed.length) await window.atlas.providers.invoke('removePullRequestAssignees', { id: providerId, repoFullName, number, assignees: asg.removed });
+      const lbl = diff(initialLabels, labels);
+      if (lbl.added.length) await window.atlas.providers.invoke('addPullRequestLabels', { id: providerId, repoFullName, number, labels: lbl.added });
+      if (lbl.removed.length) await window.atlas.providers.invoke('removePullRequestLabels', { id: providerId, repoFullName, number, labels: lbl.removed });
+      const initialMilestone = options.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+      if ((initialMilestone ? String(initialMilestone.number) : '') !== milestone) {
+        await window.atlas.providers.invoke('setPullRequestMilestone', { id: providerId, repoFullName, number, milestone: milestone ? Number(milestone) : null });
+      }
+      const initialProjectIds = initialProjects.map((p) => p.id);
+      const projDiff = diff(initialProjectIds, projects);
+      if (projDiff.removed.length) {
+        const selections = projDiff.removed.map((id) => {
+          const current = initialProjects.find((p) => p.id === id);
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: current?.kind ?? option?.kind ?? 'v2', columnId: current?.columnId ?? option?.columnId };
+        });
+        await window.atlas.providers.invoke('removePullRequestProjects', { id: providerId, repoFullName, number, projects: selections });
+      }
+      if (projDiff.added.length) {
+        const selections = projDiff.added.map((id) => {
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: option?.kind, columnId: option?.kind === 'classic' ? (option.columnId ?? option.columns?.[0]?.id) : undefined };
+        });
+        await window.atlas.providers.invoke('addPullRequestProjects', { id: providerId, repoFullName, number, projects: selections });
+      }
+      s.closeCustomModal();
+      s.toast('success', 'Pull request updated', `#${number} metadata saved`);
+      window.dispatchEvent(new CustomEvent('atlas:pr-updated', { detail: { providerId, repoFullName, number } }));
+    } catch (err) {
+      setError(errMsg(err));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={`Manage PR #${number} metadata`} icon={<GitPullRequest size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="lg"
+      footer={<><div className="mf-spacer" /><button className="btn" disabled={busy} onClick={() => s.closeCustomModal()}>Cancel</button><button className="btn primary" disabled={busy || optionsLoading} onClick={() => void save()}>{busy ? <Spinner size={13} /> : <CheckIcon size={14} />} {busy ? 'Saving…' : 'Save changes'}</button></>}>
+      {error && <div className="modal-error">{error}</div>}
+      {optionsError && <div className="notice warn"><AlertTriangle size={14} /><span>Could not load options: {optionsError}. Existing values can still be removed.</span></div>}
+      <div className="field-grid">
+        <Field label="Requested reviewers" hint="Add or remove individual reviewers after creation. Search loads provider pages on demand.">
+          <MultiPick options={userOptions} value={reviewers} onChange={setReviewers} loading={optionsLoading} placeholder="alice, bob" remoteSearch={manageRemote ? remoteManageUsers : undefined} />
+        </Field>
+        <Field label="Requested teams" hint="Add or remove organization teams.">
+          <MultiPick options={teamOptions} value={teamReviewers} onChange={setTeamReviewers} loading={optionsLoading} placeholder="team-slug" remoteSearch={manageRemote ? remoteManageTeams : undefined} />
+        </Field>
+        <Field label="Assignees" hint="Search provider users or pick from the loaded list.">
+          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={optionsLoading} placeholder="alice, bob" remoteSearch={manageRemote ? remoteManageUsers : undefined} />
+        </Field>
+        <Field label="Labels" hint="Search provider labels or pick from the loaded list.">
+          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={optionsLoading} placeholder="bug, frontend" remoteSearch={manageRemote ? remoteManageLabels : undefined} />
+        </Field>
+        <Field label="Milestone">
+          <div className="row u-gap-4 u-mb-4">
+            <input className="input sm u-flex-1" value={milestoneQuery} onChange={(e) => setMilestoneQuery(e.target.value)} placeholder="Search milestones on provider" disabled={!manageRemote} />
+            <button type="button" className="mini-btn" disabled={!manageRemote || milestoneSearchBusy} onClick={() => void searchManageMilestones()}>
+              {milestoneSearchBusy ? <Spinner size={11} /> : <Search size={11} />} Search
+            </button>
+          </div>
+          {milestoneSearchError && <div className="field-error u-mb-4">{milestoneSearchError}</div>}
+          <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={optionsLoading}>
+            <option value="">No milestone</option>
+            {options.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+            {initialMilestoneTitle && !options.milestones.some((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase()) && <option value="">{initialMilestoneTitle} (current)</option>}
+          </select>
+        </Field>
+        <Field label="Projects (add/remove)" hint="Toggles membership in accessible projects. Search paginates provider results.">
+          <MultiPick options={projectOptions} value={projects} onChange={setProjects} loading={optionsLoading} placeholder="Select projects." remoteSearch={manageRemote ? remoteManageProjects : undefined} />
+        </Field>
       </div>
     </Modal>
   );
@@ -1304,14 +2304,132 @@ function IssueCreateModal({ data }: { data: Record<string, unknown> }) {
   const providers = s.providers.filter(isIssueProvider);
   const [providerId, setProviderId] = useState(String(data.providerId ?? providers[0]?.id ?? ''));
   const [project, setProject] = useState(String(data.project ?? ''));
+  const [options, setOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [labels, setLabels] = useState('');
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [labels, setLabels] = useState<string[]>([]);
+  const [milestone, setMilestone] = useState('');
+  const [projects, setProjects] = useState<string[]>([]);
+  const [issueTypeId, setIssueTypeId] = useState('');
+  const [templatePath, setTemplatePath] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const prov = providers.find((p) => p.id === providerId);
-  const meta = prov ? PROVIDER_META[prov.kind] : undefined;
   const projectHint = prov?.kind === 'jira' || prov?.kind === 'jira-datacenter' ? 'Jira project key, e.g. ATLAS' : prov?.kind === 'trello' ? 'Trello board id (optionally id:Board Name)' : prov?.kind.startsWith('azure') ? 'Azure DevOps project name' : prov?.kind.startsWith('bitbucket') ? 'Not supported — Bitbucket has no issue API' : 'Repository full name, e.g. owner/repo';
+  const optionsSupported = Boolean(prov && project.trim());
+
+  useEffect(() => {
+    if (!optionsSupported || !providerId || !project.trim()) {
+      setOptions(EMPTY_PR_OPTIONS); setOptionsLoading(false); setOptionsError('');
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setOptionsLoading(true); setOptionsError('');
+      window.atlas.providers.invoke('getIssueOptions', { id: providerId, repoFullName: project.trim() })
+        .then((opts) => {
+          if (cancelled) return;
+          setOptions({
+            users: Array.isArray(opts?.users) ? opts.users : [],
+            labels: Array.isArray(opts?.labels) ? opts.labels : [],
+            milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
+            projects: Array.isArray(opts?.projects) ? opts.projects : [],
+            issues: Array.isArray(opts?.issues) ? opts.issues : [],
+            teams: Array.isArray(opts?.teams) ? opts.teams : [],
+            suggestedReviewers: Array.isArray(opts?.suggestedReviewers) ? opts.suggestedReviewers : [],
+            templates: Array.isArray(opts?.templates) ? opts.templates : [],
+            issueTypes: Array.isArray(opts?.issueTypes) ? opts.issueTypes : [],
+          });
+        })
+        .catch((err) => { if (!cancelled) { setOptions(EMPTY_PR_OPTIONS); setOptionsError(errMsg(err)); } })
+        .finally(() => { if (!cancelled) setOptionsLoading(false); });
+    }, 350);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [providerId, project, optionsSupported]);
+
+  const userOptions = useMemo<PickOption[]>(() => options.users.map((u) => ({
+    value: u.login, label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login, hint: u.name ?? u.login,
+  })), [options.users]);
+  const labelOptions = useMemo<PickOption[]>(() => options.labels.map((l) => ({
+    value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
+  })), [options.labels]);
+  const projectOptions = useMemo<PickOption[]>(() => options.projects.map((p) => ({
+    value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+  })), [options.projects]);
+  const templates = options.templates ?? [];
+
+  const canRemoteIssueSearch = Boolean(prov && ['github', 'github-enterprise', 'gitlab', 'gitlab-self-managed', 'azure-devops', 'azure-devops-server'].includes(prov.kind));
+  const searchIssueOptionItems = async (kind: string, query: string, page = 1): Promise<Record<string, unknown>[]> => {
+    if (!providerId || !project.trim()) return [];
+    const res = await window.atlas.providers.invoke('searchPullRequestOptions', {
+      id: providerId, repoFullName: project.trim(), kind, query, page, perPage: 50,
+    });
+    return res.items ?? [];
+  };
+  const remoteIssueUsers = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchIssueOptionItems('users', query, page);
+    return items.map((raw) => {
+      const u = raw as unknown as PullRequestUserOption;
+      const login = u.login || '';
+      return { value: login, label: u.name && u.name !== login ? `${login} (${u.name})` : login, hint: u.name ?? login };
+    }).filter((o) => o.value);
+  };
+  const remoteIssueLabels = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchIssueOptionItems('labels', query, page);
+    return items.map((raw) => {
+      const l = raw as { name?: string; color?: string; description?: string };
+      const name = l.name || '';
+      return { value: name, label: name, hint: l.description ?? name, color: l.color };
+    }).filter((o) => o.value);
+  };
+  const remoteIssueProjects = async (query: string, page = 1): Promise<PickOption[]> => {
+    const items = await searchIssueOptionItems('projects', query, page);
+    const found = items as unknown as PullRequestProjectOption[];
+    if (found.length) {
+      setOptions((prev) => {
+        const map = new Map<string, PullRequestProjectOption>();
+        for (const p of prev.projects ?? []) map.set(p.id, p);
+        for (const p of found) if (p?.id) map.set(p.id, p);
+        return { ...prev, projects: [...map.values()] };
+      });
+    }
+    return found.filter((p) => p?.id).map((p) => ({
+      value: p.id, label: p.name,
+      hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+    }));
+  };
+  const remoteIssueMilestones = async (query: string): Promise<void> => {
+    if (!providerId || !project.trim()) return;
+    try {
+      const items = await searchIssueOptionItems('milestones', query);
+      setOptions((prev) => {
+        const map = new Map<number, PullRequestOptions['milestones'][number]>();
+        for (const m of prev.milestones ?? []) map.set(m.number, m);
+        for (const raw of items) {
+          const m = raw as { number?: number; title?: string; state?: string; description?: string };
+          if (!m.number || !m.title) continue;
+          map.set(m.number, { ...(map.get(m.number) ?? { title: m.title }), ...m, number: m.number, title: m.title });
+        }
+        return { ...prev, milestones: [...map.values()].sort((a, b) => a.title.localeCompare(b.title)) };
+      });
+      s.toast('success', 'Milestones loaded', `${items.length} milestone(s) from provider`);
+    } catch (err) { s.toast('error', 'Milestone search failed', errMsg(err)); }
+  };
+
+  const applyTemplate = (path: string): void => {
+    setTemplatePath(path);
+    const tpl = templates.find((t) => t.path === path);
+    if (!tpl) return;
+    setDescription(tpl.body);
+    if (tpl.title) setTitle(tpl.title);
+    if (tpl.labels && tpl.labels.length) {
+      setLabels((prev) => [...new Set([...prev, ...tpl.labels!])]);
+    }
+  };
 
   const submit = async (): Promise<void> => {
     if (!providerId) { setError('Connect an issue provider first.'); return; }
@@ -1321,9 +2439,20 @@ function IssueCreateModal({ data }: { data: Record<string, unknown> }) {
     try {
       const isJira = prov?.kind === 'jira' || prov?.kind === 'jira-datacenter';
       const isTrello = prov?.kind === 'trello';
+      const projectSelections = projects.map((id) => {
+        const option = options.projects.find((p) => p.id === id);
+        return { id, kind: option?.kind, columnId: option?.kind === 'classic' ? (option.columnId ?? option.columns?.[0]?.id) : undefined };
+      });
+      const selectedType = (options.issueTypes ?? []).find((t) => t.id === issueTypeId);
       const issue = await window.atlas.providers.invoke('createIssue', { id: providerId, input: {
-        repoFullName: !isJira && !isTrello ? project.trim() : undefined, projectKey: isJira || isTrello ? project.trim() : undefined,
-        title: title.trim(), description, labels: labels.split(',').map((x) => x.trim()).filter(Boolean),
+        repoFullName: !isJira && !isTrello ? project.trim() : undefined,
+        projectKey: isJira || isTrello ? project.trim() : undefined,
+        title: title.trim(), description, labels, assignees,
+        milestone: milestone ? Number(milestone) : undefined,
+        projects: projectSelections.length ? projectSelections : undefined,
+        issueTypeId: issueTypeId || undefined,
+        issueTypeName: selectedType?.name,
+        templatePath: templatePath || undefined,
       } });
       s.closeCustomModal();
       s.toast('success', 'Issue created', `${issue.key} ${issue.title}`);
@@ -1339,14 +2468,397 @@ function IssueCreateModal({ data }: { data: Record<string, unknown> }) {
     );
   }
   return (
-    <Modal title="Create Issue" icon={<CircleDot size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="md"
+    <Modal title="Create Issue" icon={<CircleDot size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="lg"
       footer={<><div className="mf-spacer" /><button className="btn" disabled={busy} onClick={() => s.closeCustomModal()}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => void submit()}>{busy ? <Spinner size={13} /> : <CircleDot size={14} />} {busy ? 'Creating…' : 'Create Issue'}</button></>}>
       {error && <div className="modal-error">{error}</div>}
-      <Field label="Integration"><select className="select" value={providerId} onChange={(e) => setProviderId(e.target.value)}>{providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
-      <Field label={prov?.kind === 'jira' || prov?.kind === 'jira-datacenter' ? 'Project key' : prov?.kind === 'trello' ? 'Board' : 'Repository / project'} hint={projectHint}><input className="input" value={project} onChange={(e) => setProject(e.target.value)} placeholder={projectHint} /></Field>
-      <Field label="Title"><input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-      <Field label="Description"><textarea className="textarea" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-      <Field label="Labels (optional)" hint="Comma-separated. Provider support varies."><input className="input" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="bug, frontend" /></Field>
+      {optionsError && <div className="notice warn"><AlertTriangle size={14} /><span>Could not load issue options: {optionsError}. You can still enter values manually.</span></div>}
+      <div className="field-grid">
+        <Field label="Integration">
+          <select className="select" value={providerId} onChange={(e) => { setProviderId(e.target.value); setOptions(EMPTY_PR_OPTIONS); setAssignees([]); setLabels([]); setMilestone(''); setProjects([]); setIssueTypeId(''); setTemplatePath(''); }}>
+            {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+        <Field label={prov?.kind === 'jira' || prov?.kind === 'jira-datacenter' ? 'Project key' : prov?.kind === 'trello' ? 'Board' : 'Repository / project'} hint={projectHint}>
+          <input className="input" value={project} onChange={(e) => setProject(e.target.value)} placeholder={projectHint} />
+        </Field>
+        {templates.length > 0 && (
+          <div className="span2">
+            <Field label="Issue template / form" hint={`Detected ${templates.length} template(s) in .github/ISSUE_TEMPLATE. Selecting one fills the title/description/labels.`}>
+              <select className="select" value={templatePath} onChange={(e) => applyTemplate(e.target.value)}>
+                <option value="">Blank issue</option>
+                {templates.map((t) => <option key={t.path} value={t.path}>{t.name}</option>)}
+              </select>
+            </Field>
+          </div>
+        )}
+        <div className="span2">
+          <Field label="Title"><input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        </div>
+        <div className="span2">
+          <Field label="Description" hint="Markdown supported; preview, mentions and URL attachments are available.">
+            <MarkdownComposer
+              value={description} onChange={setDescription} rows={7}
+              providerId={providerId} repoFullName={project.trim()}
+              mentions={[...assignees]}
+              placeholder="Describe the issue…"
+            />
+          </Field>
+        </div>
+        {(optionsLoading) && <div className="span2 row dim u-fs-11-5"><Spinner size={12} /> Loading assignees, labels, milestones, issue types, projects and templates…</div>}
+        <Field label="Assignees">
+          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={optionsLoading} placeholder="alice, bob" remoteSearch={canRemoteIssueSearch ? remoteIssueUsers : undefined} />
+        </Field>
+        <Field label="Labels" hint={labelOptions.length ? 'Pick provider labels.' : 'No provider label list available; enter comma-separated labels.'}>
+          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={optionsLoading} placeholder="bug, frontend" remoteSearch={(prov?.kind.startsWith('github') || prov?.kind.startsWith('gitlab')) ? remoteIssueLabels : undefined} />
+        </Field>
+        <Field label="Milestone">
+          <div className="row u-gap-4 u-mb-4">
+            <button type="button" className="mini-btn" disabled={!canRemoteIssueSearch || optionsLoading} onClick={() => void remoteIssueMilestones('')} title="Load milestones from the provider">
+              <Search size={11} /> Search milestones
+            </button>
+          </div>
+          <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={optionsLoading}>
+            <option value="">No milestone</option>
+            {options.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+          </select>
+        </Field>
+        <Field label="Issue type" hint={(options.issueTypes ?? []).length ? 'Choose an organization issue type (Bug, Feature, Task…).' : 'No issue types available for this repository/org.'}>
+          <select className="select" value={issueTypeId} onChange={(e) => setIssueTypeId(e.target.value)} disabled={optionsLoading || !(options.issueTypes ?? []).length}>
+            <option value="">{((options.issueTypes ?? []).length ? 'No issue type' : 'No issue types')}</option>
+            {(options.issueTypes ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Projects" hint="Add the issue to selected classic or Projects v2 boards.">
+          <MultiPick options={projectOptions} value={projects} onChange={setProjects} loading={optionsLoading} placeholder="Select projects." remoteSearch={prov?.kind.startsWith('github') ? remoteIssueProjects : undefined} />
+        </Field>
+        <div className="span2">
+          {options.issueTypes && options.issueTypes.length === 0 && <div className="field-hint">Issue types require organization-level issue types to be enabled; labels and milestones work without them.</div>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function IssueManageModal({ data }: { data: Record<string, unknown> }) {
+  const s = useApp();
+  const providerId = String(data.providerId ?? '');
+  const project = String(data.project ?? '');
+  const issueNumber = Number(data.issueNumber ?? 0);
+  const issueKey = String(data.issueKey ?? `#${issueNumber}`);
+  const initialAssignees = useMemo(() => (Array.isArray(data.assignees) ? data.assignees : data.assignee ? [data.assignee] : []).map(String), [data]);
+  const initialLabels = useMemo(() => (Array.isArray(data.labels) ? data.labels : []).map(String), [data]);
+  const initialMilestoneTitle = String(data.milestone ?? '');
+  const initialProjectIds = useMemo(() => (Array.isArray(data.projects) ? data.projects : []).map((p) => (typeof p === 'string' ? p : String((p as Record<string, unknown>).id ?? ''))).filter(Boolean), [data]);
+  const initialTypeId = data.issueTypeId ? String(data.issueTypeId) : '';
+  const [options, setOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
+  const [loading, setLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
+  const [assignees, setAssignees] = useState<string[]>(initialAssignees);
+  const [labels, setLabels] = useState<string[]>(initialLabels);
+  const [milestone, setMilestone] = useState('');
+  const [projects, setProjects] = useState<string[]>(initialProjectIds);
+  const [issueTypeId, setIssueTypeId] = useState(initialTypeId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!providerId || !project) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true); setOptionsError('');
+    window.atlas.providers.invoke('getIssueOptions', { id: providerId, repoFullName: project })
+      .then((opts) => {
+        if (cancelled) return;
+        const next: PullRequestOptions = {
+          users: Array.isArray(opts?.users) ? opts.users : [],
+          labels: Array.isArray(opts?.labels) ? opts.labels : [],
+          milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
+          projects: Array.isArray(opts?.projects) ? opts.projects : [],
+          issues: Array.isArray(opts?.issues) ? opts.issues : [],
+          teams: Array.isArray(opts?.teams) ? opts.teams : [],
+          suggestedReviewers: Array.isArray(opts?.suggestedReviewers) ? opts.suggestedReviewers : [],
+          templates: Array.isArray(opts?.templates) ? opts.templates : [],
+          issueTypes: Array.isArray(opts?.issueTypes) ? opts.issueTypes : [],
+        };
+        setOptions(next);
+        const match = next.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+        if (match) setMilestone(String(match.number));
+      })
+      .catch((err) => { if (!cancelled) setOptionsError(errMsg(err)); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [providerId, project, initialMilestoneTitle]);
+
+  const userOptions = useMemo<PickOption[]>(() => options.users.map((u) => ({
+    value: u.login, label: u.name && u.name !== u.login ? `${u.login} · ${u.name}` : u.login, hint: u.name ?? u.login,
+  })), [options.users]);
+  const labelOptions = useMemo<PickOption[]>(() => options.labels.map((l) => ({
+    value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
+  })), [options.labels]);
+  const projectOptions = useMemo<PickOption[]>(() => options.projects.map((p) => ({
+    value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+  })), [options.projects]);
+
+  const save = async (): Promise<void> => {
+    if (!providerId || !project || !issueNumber) return;
+    setBusy(true); setError('');
+    try {
+      const prevMilestone = options.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+      const baseArgs = { id: providerId, project, repoFullName: project, issueKey, issueNumber };
+      await window.atlas.providers.invoke('updateIssue', {
+        ...baseArgs, assignees, labels,
+        milestone: milestone ? Number(milestone) : (prevMilestone ? null : undefined),
+        issueTypeId: issueTypeId || null,
+      });
+      const addedProjects = projects.filter((id) => !initialProjectIds.includes(id));
+      const removedProjects = initialProjectIds.filter((id) => !projects.includes(id));
+      if (addedProjects.length) {
+        await window.atlas.providers.invoke('addIssueProjects', { ...baseArgs, projects: addedProjects.map((id) => {
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: option?.kind, columnId: option?.kind === 'classic' ? (option.columnId ?? option.columns?.[0]?.id) : undefined };
+        }) });
+      }
+      if (removedProjects.length) {
+        await window.atlas.providers.invoke('removeIssueProjects', { ...baseArgs, projects: removedProjects.map((id) => {
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: option?.kind, columnId: option?.columnId };
+        }) });
+      }
+      s.closeCustomModal();
+      s.toast('success', 'Issue updated', `${issueKey} metadata saved`);
+      window.dispatchEvent(new CustomEvent('atlas:issue-updated', { detail: { providerId, project, issueNumber } }));
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={`Manage issue ${issueKey} metadata`} icon={<CircleDot size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="md"
+      footer={<><div className="mf-spacer" /><button className="btn" disabled={busy} onClick={() => s.closeCustomModal()}>Cancel</button><button className="btn primary" disabled={busy || loading} onClick={() => void save()}>{busy ? <Spinner size={13} /> : <CheckIcon size={14} />} {busy ? 'Saving…' : 'Save changes'}</button></>}>
+      {error && <div className="modal-error">{error}</div>}
+      {optionsError && <div className="notice warn"><AlertTriangle size={14} /><span>Could not load options: {optionsError}</span></div>}
+      <Field label="Assignees">
+        <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={loading} placeholder="alice, bob" />
+      </Field>
+      <Field label="Labels">
+        <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={loading} placeholder="bug, frontend" />
+      </Field>
+      <Field label="Milestone">
+        <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={loading}>
+          <option value="">No milestone</option>
+          {options.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+        </select>
+      </Field>
+      <Field label="Issue type" hint={(options.issueTypes ?? []).length ? 'Change the issue type.' : 'No issue types available.'}>
+        <select className="select" value={issueTypeId} onChange={(e) => setIssueTypeId(e.target.value)} disabled={loading || !(options.issueTypes ?? []).length}>
+          <option value="">No issue type</option>
+          {(options.issueTypes ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Projects (add/remove)" hint="Toggles membership in accessible projects.">
+        {projectOptions.length ? <MultiPick options={projectOptions} value={projects} onChange={setProjects} loading={loading} placeholder="Select projects…" /> : <input className="input" disabled placeholder="No accessible projects" />}
+      </Field>
+    </Modal>
+  );
+}
+
+// ---------- Issue edit (full form) ----------
+function IssueEditModal({ data }: { data: Record<string, unknown> }) {
+  const s = useApp();
+  const providerId = String(data.providerId ?? '');
+  const project = String(data.project ?? '');
+  const provider = s.providers.find((p) => p.id === providerId);
+  const issueNumber = Number(data.issueNumber ?? 0);
+  const issueKey = String(data.issueKey ?? `#${issueNumber}`);
+  const issueId = String(data.issueId ?? issueKey);
+  const initialAssignees = useMemo(() => (Array.isArray(data.assignees) ? data.assignees : []).map(String), [data]);
+  const initialLabels = useMemo(() => (Array.isArray(data.labels) ? data.labels : []).map(String), [data]);
+  const initialMilestoneTitle = String(data.milestone ?? '');
+  const initialProjectIds = useMemo(() => (Array.isArray(data.projects) ? data.projects : [])
+    .map((p) => (typeof p === 'string' ? p : String((p as Record<string, unknown>).id ?? ''))).filter(Boolean), [data]);
+  const initialTypeId = data.issueTypeId ? String(data.issueTypeId) : '';
+  const initialStatus = String(data.status ?? '');
+  const [title, setTitle] = useState(String(data.title ?? ''));
+  const [description, setDescription] = useState(String(data.description ?? ''));
+  const [status, setStatus] = useState(initialStatus);
+  const [assignees, setAssignees] = useState<string[]>(initialAssignees);
+  const [labels, setLabels] = useState<string[]>(initialLabels);
+  const [milestone, setMilestone] = useState('');
+  const [milestoneQuery, setMilestoneQuery] = useState('');
+  const [projects, setProjects] = useState<string[]>(initialProjectIds);
+  const [issueTypeId, setIssueTypeId] = useState(initialTypeId);
+  const [options, setOptions] = useState<PullRequestOptions>(EMPTY_PR_OPTIONS);
+  const [loading, setLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!providerId || !project) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true); setOptionsError('');
+    window.atlas.providers.invoke('getIssueOptions', { id: providerId, repoFullName: project })
+      .then((opts) => {
+        if (cancelled) return;
+        const next: PullRequestOptions = {
+          users: Array.isArray(opts?.users) ? opts.users : [],
+          labels: Array.isArray(opts?.labels) ? opts.labels : [],
+          milestones: Array.isArray(opts?.milestones) ? opts.milestones : [],
+          projects: Array.isArray(opts?.projects) ? opts.projects : [],
+          issues: Array.isArray(opts?.issues) ? opts.issues : [],
+          teams: Array.isArray(opts?.teams) ? opts.teams : [],
+          suggestedReviewers: Array.isArray(opts?.suggestedReviewers) ? opts.suggestedReviewers : [],
+          templates: Array.isArray(opts?.templates) ? opts.templates : [],
+          issueTypes: Array.isArray(opts?.issueTypes) ? opts.issueTypes : [],
+        };
+        setOptions(next);
+        const match = next.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+        if (match) setMilestone(String(match.number));
+      })
+      .catch((err) => { if (!cancelled) setOptionsError(errMsg(err)); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [providerId, project, initialMilestoneTitle]);
+
+  const userOptions = useMemo<PickOption[]>(() => options.users.map((u) => ({
+    value: u.login, label: u.name && u.name !== u.login ? `${u.login} (${u.name})` : u.login, hint: u.name ?? u.login,
+  })), [options.users]);
+  const labelOptions = useMemo<PickOption[]>(() => options.labels.map((l) => ({
+    value: l.name, label: l.name, hint: l.description ?? l.name, color: l.color,
+  })), [options.labels]);
+  const projectOptions = useMemo<PickOption[]>(() => options.projects.map((p) => ({
+    value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project',
+  })), [options.projects]);
+  const canRemote = Boolean(providerId && project && provider && (provider.kind.startsWith('github') || provider.kind.startsWith('gitlab') || provider.kind.startsWith('azure')));
+  const searchOptionItems = async (kind: string, query: string, page = 1): Promise<Record<string, unknown>[]> => {
+    const res = await window.atlas.providers.invoke('searchPullRequestOptions', {
+      id: providerId, repoFullName: project, kind, query, page, perPage: 50,
+    });
+    return res.items ?? [];
+  };
+  const remoteUsers = async (query: string, page = 1): Promise<PickOption[]> => (await searchOptionItems('users', query, page)).map((raw) => {
+    const u = raw as unknown as PullRequestUserOption;
+    const login = u.login || '';
+    return { value: login, label: u.name && u.name !== login ? `${login} (${u.name})` : login, hint: u.name ?? login };
+  }).filter((o) => o.value);
+  const remoteLabels = async (query: string, page = 1): Promise<PickOption[]> => (await searchOptionItems('labels', query, page)).map((raw) => {
+    const l = raw as { name?: string; color?: string; description?: string };
+    const name = l.name || '';
+    return { value: name, label: name, hint: l.description ?? name, color: l.color };
+  }).filter((o) => o.value);
+  const remoteProjects = async (query: string, page = 1): Promise<PickOption[]> => {
+    const found = (await searchOptionItems('projects', query, page)) as unknown as PullRequestProjectOption[];
+    if (found.length) {
+      setOptions((prev) => {
+        const map = new Map<string, PullRequestProjectOption>();
+        for (const p of prev.projects ?? []) map.set(p.id, p);
+        for (const p of found) if (p?.id) map.set(p.id, p);
+        return { ...prev, projects: [...map.values()] };
+      });
+    }
+    return found.filter((p) => p?.id).map((p) => ({ value: p.id, label: p.name, hint: p.kind === 'v2' ? 'GitHub Projects (v2)' : 'Classic project' }));
+  };
+  const searchMilestones = async (): Promise<void> => {
+    if (!canRemote) return;
+    try {
+      const items = await searchOptionItems('milestones', milestoneQuery.trim(), 1);
+      const loaded = items as unknown as { number?: number; title?: string; state?: string; description?: string }[];
+      setOptions((prev) => {
+        const map = new Map<number, PullRequestOptions['milestones'][number]>();
+        for (const m of prev.milestones ?? []) map.set(m.number, m);
+        for (const m of loaded) if (m.number && m.title) map.set(m.number, { ...(map.get(m.number) ?? { title: m.title }), ...m, number: m.number, title: m.title });
+        return { ...prev, milestones: [...map.values()].sort((a, b) => a.title.localeCompare(b.title)) };
+      });
+    } catch (err) { setOptionsError(errMsg(err)); }
+  };
+
+  const save = async (): Promise<void> => {
+    if (!providerId || !project) return;
+    if (!title.trim()) { setError('Title is required.'); return; }
+    setBusy(true); setError('');
+    try {
+      const baseArgs = { id: providerId, project, repoFullName: project, issueKey, issueNumber };
+      const prevMilestone = options.milestones.find((m) => m.title.toLowerCase() === initialMilestoneTitle.toLowerCase());
+      await window.atlas.providers.invoke('updateIssue', {
+        ...baseArgs, title: title.trim(), description, assignees, labels,
+        milestone: milestone ? Number(milestone) : (prevMilestone ? null : undefined),
+        issueTypeId: issueTypeId || null,
+      });
+      if (status.trim() && status.trim() !== initialStatus.trim()) {
+        await window.atlas.providers.invoke('updateIssueStatus', {
+          id: providerId, issueKey, status: status.trim(), project: project || undefined,
+        });
+      }
+      const addedProjects = projects.filter((id) => !initialProjectIds.includes(id));
+      const removedProjects = initialProjectIds.filter((id) => !projects.includes(id));
+      if (addedProjects.length) {
+        await window.atlas.providers.invoke('addIssueProjects', { ...baseArgs, projects: addedProjects.map((id) => {
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: option?.kind, columnId: option?.kind === 'classic' ? (option.columnId ?? option.columns?.[0]?.id) : undefined };
+        }) });
+      }
+      if (removedProjects.length) {
+        await window.atlas.providers.invoke('removeIssueProjects', { ...baseArgs, projects: removedProjects.map((id) => {
+          const option = options.projects.find((p) => p.id === id);
+          return { id, kind: option?.kind, columnId: option?.columnId };
+        }) });
+      }
+      s.closeCustomModal();
+      s.toast('success', 'Issue updated', `${issueKey} saved`);
+      window.dispatchEvent(new CustomEvent('atlas:issue-updated', { detail: { providerId, project, issueNumber } }));
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  };
+
+  const attachmentIssueKey = provider?.kind === 'trello' ? issueId : issueKey;
+  const mentions = [...new Set([...options.users.map((u) => u.login), ...initialAssignees, ...assignees])].filter(Boolean);
+  const statusHint = provider?.kind.startsWith('github') ? 'Use "closed" to close or "open" to reopen.' : provider?.kind.startsWith('gitlab') ? 'Use "closed" to close or "open" to reopen.' : provider?.kind.startsWith('azure') ? 'Target work item state, e.g. Active, Resolved, Closed.' : provider?.kind.startsWith('jira') ? 'Target status or transition name, e.g. In Progress, Done.' : provider?.kind === 'trello' ? 'Target list name or list id.' : 'Target status.';
+
+  return (
+    <Modal title={`Edit issue ${issueKey}`} icon={<CircleDot size={19} color="var(--accent)" />} onClose={() => { if (!busy) s.closeCustomModal(); }} size="lg"
+      footer={<><div className="mf-spacer" /><button className="btn" disabled={busy} onClick={() => s.closeCustomModal()}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? <Spinner size={13} /> : <CheckIcon size={14} />} {busy ? 'Saving.' : 'Save issue'}</button></>}>
+      {error && <div className="modal-error">{error}</div>}
+      {optionsError && <div className="notice warn"><AlertTriangle size={14} /><span>Could not load provider options: {optionsError}. You can still edit title, description and status.</span></div>}
+      <div className="field-grid">
+        <div className="span2">
+          <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        </div>
+        <div className="span2">
+          <Field label="Description" hint="Markdown supported with preview, task-list toggles, mentions and attachment upload/URLs.">
+            <MarkdownComposer
+              value={description} onChange={setDescription} rows={7}
+              providerId={providerId} repoFullName={project} issueKey={attachmentIssueKey}
+              mentions={mentions} placeholder="Describe the issue."
+            />
+          </Field>
+        </div>
+        <Field label="Status / state" hint={statusHint}>
+          <input className="input" value={status} onChange={(e) => setStatus(e.target.value)} placeholder={initialStatus || 'Status'} />
+        </Field>
+        <Field label="Assignees">
+          <MultiPick options={userOptions} value={assignees} onChange={setAssignees} loading={loading} placeholder="alice, bob" remoteSearch={canRemote ? remoteUsers : undefined} />
+        </Field>
+        <Field label="Labels" hint={labelOptions.length ? 'Pick provider labels.' : 'No provider label list; comma-separated labels still work.'}>
+          <MultiPick options={labelOptions} value={labels} onChange={setLabels} loading={loading} placeholder="bug, frontend" remoteSearch={(provider?.kind.startsWith('github') || provider?.kind.startsWith('gitlab')) ? remoteLabels : undefined} />
+        </Field>
+        <Field label="Milestone">
+          {canRemote && (
+            <div className="row u-gap-4 u-mb-4">
+              <input className="input sm u-flex-1" value={milestoneQuery} onChange={(e) => setMilestoneQuery(e.target.value)} placeholder="Search milestones on provider" />
+              <button type="button" className="mini-btn" onClick={() => void searchMilestones()}><Search size={11} /> Search</button>
+            </div>
+          )}
+          <select className="select" value={milestone} onChange={(e) => setMilestone(e.target.value)} disabled={loading}>
+            <option value="">No milestone</option>
+            {options.milestones.map((m) => <option key={m.number} value={String(m.number)}>{m.title}</option>)}
+          </select>
+        </Field>
+        <Field label="Issue type" hint={(options.issueTypes ?? []).length ? 'Change the work item / issue type.' : 'No issue types available for this provider.'}>
+          <select className="select" value={issueTypeId} onChange={(e) => setIssueTypeId(e.target.value)} disabled={loading || !(options.issueTypes ?? []).length}>
+            <option value="">No issue type</option>
+            {(options.issueTypes ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Projects (add/remove)" hint="GitHub Projects / classic project membership.">
+          <MultiPick options={projectOptions} value={projects} onChange={setProjects} loading={loading} placeholder="Select projects." remoteSearch={provider?.kind.startsWith('github') ? remoteProjects : undefined} />
+        </Field>
+      </div>
     </Modal>
   );
 }

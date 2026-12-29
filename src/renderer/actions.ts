@@ -99,7 +99,6 @@ export interface PushOutcome {
 }
 
 export async function pushActiveRepo(opts: { force?: 'lease' | 'force'; tags?: boolean; remote?: string; repoPath?: string; silent?: boolean } = {}): Promise<PushOutcome> {
-  const st = useApp.getState();
   let a: { repoPath: string; snap: RepoSnapshot } | null = null;
   if (opts.repoPath) {
     // Explicit repo actions (home dashboard, toast retry) always read fresh state so branch,

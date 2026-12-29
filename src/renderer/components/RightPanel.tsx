@@ -1,18 +1,61 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Archive, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Copy, FileCode2, FileDiff,
-  FilePlus2, FileText, Folder, FolderOpen, GitBranch, GitCommitHorizontal, GitCompareArrows, GitMerge, History, Info, Pencil,
-  Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, SquareTerminal, Trash2, UserPlus, X, Undo2, MessageSquare,
-  CircleStop, SkipForward, ListTree, Rows3, GitPullRequest, Layers, UserRound, Upload,
+  AlertTriangle,
+  Archive,
+  ArrowDown,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileCode2,
+  FileDiff,
+  FilePlus2,
+  FileText,
+  Folder,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
+  History,
+  Info,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  SquareTerminal,
+  Trash2,
+  X,
+  Undo2,
+  MessageSquare,
+  SkipForward,
+  ListTree,
+  Rows3,
+  UserRound,
+  Upload,
 } from 'lucide-react';
 import { t } from '../i18n';
 import { useApp, shortSha } from '../store';
 import type { ChangedFileStat, CommitDetails, FileChange, RepoSnapshot, TabSelection } from '../../shared/types';
-import { formatDate, relativeTime, statusColor, statusLetter, parseCoAuthors } from '../utils/format';
+import { formatDate, statusColor, statusLetter, parseCoAuthors } from '../utils/format';
 import { unpushedState, type UnpushedState } from '../utils/sync';
 import {
-  abortOperationAction, autoResolveConflictsAction, composeCommitsAction, confirmAiSend, continueOperationAction, createPatchAction,
-  ensureAiReady, explainAction, explainFileAction, generateCommitMessageAction, openInteractiveRebase, preCommitReviewAction, pushActiveRepo, skipOperationAction,
+  abortOperationAction,
+  autoResolveConflictsAction,
+  composeCommitsAction,
+  confirmAiSend,
+  continueOperationAction,
+  createPatchAction,
+  ensureAiReady,
+  explainAction,
+  explainFileAction,
+  generateCommitMessageAction,
+  preCommitReviewAction,
+  pushActiveRepo,
+  skipOperationAction,
 } from '../actions';
 import { Avatar, Check, Field, Spinner } from './ui';
 import type { ContextItem } from './ContextMenu';

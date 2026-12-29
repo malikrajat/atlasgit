@@ -12,11 +12,14 @@ pub fn validate_external_url(url: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed.len() > 4096 {
         return Err("URL is empty or too long.".into());
     }
-    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|' | '^')) {
+    if trimmed.chars().any(|c| {
+        c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|' | '^')
+    }) {
         return Err("URL contains characters that are not allowed.".into());
     }
     let lower = trimmed.to_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
+    {
         Ok(())
     } else {
         Err("Only http(s) and mailto URLs can be opened externally.".into())
@@ -64,7 +67,9 @@ fn open_target(target: &str) -> Result<(), String> {
     if (result as isize) > 32 {
         Ok(())
     } else {
-        Err(format!("Could not open \"{target}\" with the system handler."))
+        Err(format!(
+            "Could not open \"{target}\" with the system handler."
+        ))
     }
 }
 
