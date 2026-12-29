@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { KnownRepo, Workspace } from '../../src/shared/types';
 import { formatDate } from '../../src/renderer/utils/format';
 import {
-  groupRepoRows, repoStatus, sortRepoRows,
+  DEFAULT_REPO_SORT, groupRepoRows, repoChangedAt, repoStatus, sortRepoRows,
   type RepoLookups,
 } from '../../src/renderer/utils/repoTable';
 
@@ -54,6 +54,24 @@ describe('sortRepoRows', () => {
     expect(sortRepoRows(rows, { key: 'status', dir: 'desc' }).map((r) => r.name)).toEqual([
       'missing', 'clean', 'modified', 'operation', 'conflict',
     ]);
+  });
+
+  it('defaults to modified repositories first and orders each status group by recent modification', () => {
+    const rows = [
+      repo('clean-old', { lastOpenedAt: 10 }),
+      repo('clean-new', { lastOpenedAt: 90 }),
+      repo('modified-old', { dirty: true, fileCount: 1, lastModifiedAt: 100, lastOpenedAt: 500 }),
+      repo('modified-new', { dirty: true, fileCount: 2, lastModifiedAt: 300, lastOpenedAt: 50 }),
+      repo('conflict', { dirty: true, conflictedCount: 1, lastModifiedAt: 200 }),
+    ];
+    expect(sortRepoRows(rows, DEFAULT_REPO_SORT).map((r) => r.name)).toEqual([
+      'conflict', 'modified-new', 'modified-old', 'clean-new', 'clean-old',
+    ]);
+    expect(sortRepoRows(rows, { key: 'modified', dir: 'desc' }).map((r) => r.name).slice(0, 3)).toEqual([
+      'modified-new', 'conflict', 'modified-old',
+    ]);
+    expect(repoChangedAt(repo('changed', { lastModifiedAt: 300, lastOpenedAt: 50 }))).toBe(300);
+    expect(repoChangedAt(repo('opened', { lastOpenedAt: 50 }))).toBe(50);
   });
 
   it('sorts by display alias, branch, workspace, account and last opened', () => {

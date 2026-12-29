@@ -38,7 +38,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { t } from '../i18n';
-import { useApp, shortSha } from '../store';
+import { errText, useApp, shortSha } from '../store';
 import type { ChangedFileStat, CommitDetails, FileChange, RepoSnapshot, TabSelection } from '../../shared/types';
 import { formatDate, statusColor, statusLetter, parseCoAuthors } from '../utils/format';
 import { unpushedState, type UnpushedState } from '../utils/sync';
@@ -204,8 +204,8 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
         coAuthors: parsedCo.length ? parsedCo : undefined,
       }, { silent: true });
     } catch (err) {
-      const e = err as { message?: string; stderr?: string };
-      s.notify('error', t('Commit failed'), `${e.message ?? String(err)}${e.stderr ? `\n${e.stderr.split('\n').slice(0, 6).join('\n')}` : ''}`);
+      const e = errText(err);
+      s.notify('error', t('Commit failed'), e.message + (e.detail ? `\n${e.detail}` : ''));
       setBusy('');
       return;
     }
@@ -225,9 +225,7 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
         if (outcome.ok) {
           s.notify('success', t('Committed & pushed'), `${commitLabel} → ${outcome.remote}/${outcome.branch}`);
         } else {
-          s.notify('warning', t('Committed locally — not pushed yet'), `${commitLabel}\n${outcome.error ?? t('Push failed')}`, {
-            actionLabel: t('Retry push'), actionId: `push:${repoPath}`,
-          });
+          s.notify('error', 'Committed locally, but push failed', `${commitLabel}\n${outcome.error ?? t('Push failed')}`);
         }
       } else {
         const unpushed = unpushedState(res.snapshot);
@@ -397,7 +395,7 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
     return (
       <div
         key={`${scope}:${f.path}:${f.origPath ?? ''}`}
-        className={`file-row ${activeDiff ? 'selected' : ''}`}
+        className={`file-row ${scope === 'conflicted' ? 'conflict-row' : ''} ${activeDiff ? 'selected' : ''}`}
         style={depth ? { paddingLeft: 7 + depth * 14 } : undefined}
         onClick={() => openFile(f, scope)}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.showContext(e.clientX, e.clientY, fileMenu(f, scope)); }}
@@ -426,7 +424,7 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
     return (
       <div>
         <div className="rp-section-head">
-          <button className="rp-toggle" onClick={() => setCollapsedSections((c) => ({ ...c, [key]: !c[key] }))}>{collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
+          <button title="Expand or collapse section" className="rp-toggle" onClick={() => setCollapsedSections((c) => ({ ...c, [key]: !c[key] }))}>{collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
           {icon}
           <span>{title}</span><span className="rp-count">({files.length})</span>
           <span className="rp-spacer" />

@@ -5,7 +5,7 @@ import {
 import { useApp } from '../store';
 import type { KnownRepo, SharedWorkspace, TabState, Workspace } from '../../shared/types';
 import { analyzeRepo } from '../utils/repoActions';
-import { repoStatus } from '../utils/repoTable';
+import { repoChangedAt, repoStatus } from '../utils/repoTable';
 import { EmptyState, Spinner } from '../components/ui';
 import { openWorkspaceForm } from './StartPage';
 
@@ -53,7 +53,9 @@ export function RepoGroupsPage({ tab }: { tab: TabState }) {
       const keys = new Set(ws.repoPaths.map(normPath));
       const rows = s.knownRepos
         .filter((r) => r.workspaceId === ws.id || keys.has(normPath(r.path)))
-        .sort((a, b) => (a.alias || a.name).localeCompare(b.alias || b.name));
+        .sort((a, b) => repoStatus(a).rank - repoStatus(b).rank
+          || repoChangedAt(b) - repoChangedAt(a)
+          || (a.alias || a.name).localeCompare(b.alias || b.name));
       cache.set(ws.id, rows);
       return rows;
     };

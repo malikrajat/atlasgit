@@ -58,6 +58,7 @@ export function createTauriApi(): RendererApi {
       clipboardRead: () => call('app', 'clipboardRead'),
       generateSshKey: (opts) => call('app', 'generateSshKey', opts),
       readPublicKey: (path) => call('app', 'readPublicKey', { path }),
+      getSshHostAliases: () => call('app', 'sshHostAliases') as Promise<Record<string, string>>,
       generateGpgKey: (opts) => call('app', 'generateGpgKey', opts),
       getLogs: (limit) => call('app', 'getLogs', { limit }),
       clearLogs: () => call('app', 'clearLogs'),

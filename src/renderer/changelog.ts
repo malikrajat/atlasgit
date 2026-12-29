@@ -12,6 +12,19 @@ export interface ChangelogRelease {
  */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.1.0',
+    date: '2026-12-29',
+    title: 'Smarter repository sorting, readable error pop-ups, footer status ribbon, tooltips, SSH alias resolution, automatic dirty-branch choices and Conflict Studio 2.0',
+    highlights: [
+      'Repository listings now default to modified repositories first and clean repositories last, ordered within each status by newest working-tree modification time with a synchronized Last modified column.',
+      'Git errors and rejected pushes/commits now open a readable, scrollable pop-up with a friendly title, concise summary, actionable fix hint, complete raw output and Copy details instead of a narrow toast.',
+      'Moved the branch/changes/Radar/Atlas AI/Support/version ribbon and panel toggles to a true footer, kept repository and branch names on one ellipsized toolbar line, moved the hide-left-panel toggle to the footer, and added global tooltips to every icon-only button.',
+      'Open in browser now resolves SSH host aliases from the user OpenSSH config (including Include files) as well as common provider-prefixed aliases, so aliases such as my-work open the real github.com or self-hosted hostname.',
+      'Switching or creating branches with uncommitted changes now offers Bring changes / Leave changes / Discard all changes, automatically stashing, switching and restoring linked changes when returning to a branch without blocking on manual Git commands.',
+      'Rebuilt the conflict editor into a guided Conflict Studio with Current/Base/Incoming panes, absolute line numbers and ranges, result preview, recommendations, one-click and batch choices, keyboard shortcuts, drag-and-drop resolution, manual full-file editing and binary conflict cards.',
+    ],
+  },
+  {
     version: '2.0.0',
     date: '2026-12-26',
     title: 'Major release: GitHub & Bitbucket workspace, remote repository browser, folder import, repinned navigation and Sponsor support',

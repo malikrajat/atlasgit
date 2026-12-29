@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
@@ -9,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   Filter,
+  FolderGit2,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -39,7 +41,7 @@ import type {
 } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import { Avatar, Check as CheckBox, EmptyState, Field, Spinner, StatusPill } from '../components/ui';
-import { activeRepo } from '../actions';
+import { activeRepo, checkoutBranchInRepoAction, createBranchInRepoAction } from '../actions';
 import { parsePrPatch } from '../utils/prDiff';
 import { MarkdownView } from '../components/MarkdownView';
 import { MarkdownComposer } from '../components/MarkdownComposer';
@@ -97,6 +99,39 @@ function errMsg(err: unknown): string {
 }
 
 type MergeMethod = 'merge' | 'squash' | 'rebase' | 'fast-forward';
+
+interface PrRouteSelection {
+  providerId?: string;
+  repoFullName: string;
+  number: number;
+}
+
+/**
+ * Pull request details are a navigable in-tab route. `selectedPr` is kept in
+ * TabState.data so Back/Forward (and closing/reopening the tab) can restore it.
+ */
+function prSelectionFromTabData(data: Record<string, unknown> | undefined): PrRouteSelection | null {
+  if (!data) return null;
+  if (Object.prototype.hasOwnProperty.call(data, 'selectedPr')) {
+    const raw = data.selectedPr;
+    if (!raw || typeof raw !== 'object') return null;
+    const item = raw as Record<string, unknown>;
+    const number = Number(item.number);
+    if (typeof item.repoFullName !== 'string' || !item.repoFullName || !Number.isInteger(number) || number <= 0) return null;
+    return { providerId: typeof item.providerId === 'string' ? item.providerId : undefined, repoFullName: item.repoFullName, number };
+  }
+  const legacyNumber = Number(data.number);
+  if (typeof data.repoFullName !== 'string' || !data.repoFullName || !Number.isInteger(legacyNumber) || legacyNumber <= 0) return null;
+  return { providerId: typeof data.providerId === 'string' ? data.providerId : undefined, repoFullName: data.repoFullName, number: legacyNumber };
+}
+
+function issueSelectionFromTabData(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return null;
+  if (Object.prototype.hasOwnProperty.call(data, 'selectedIssueKey')) {
+    return typeof data.selectedIssueKey === 'string' && data.selectedIssueKey ? data.selectedIssueKey : null;
+  }
+  return typeof data.key === 'string' && data.key ? data.key : null;
+}
 
 function mergeMethodOptionsFor(kind: string | undefined): { value: MergeMethod; label: string }[] {
   switch (kind) {
@@ -226,11 +261,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [providerErrors, setProviderErrors] = useState<string[]>([]);
-  const [selected, setSelected] = useState<{ providerId?: string; repoFullName: string; number: number } | null>(
-    initialData.repoFullName && initialData.number
-      ? { providerId: initialData.providerId ? String(initialData.providerId) : undefined, repoFullName: String(initialData.repoFullName), number: Number(initialData.number) }
-      : null,
-  );
+  const [selected, setSelected] = useState<PrRouteSelection | null>(() => prSelectionFromTabData(initialData));
   const [detail, setDetail] = useState<PullRequestDetails | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -262,6 +293,40 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
   const [convBusy, setConvBusy] = useState('');
   const [openCommitSha, setOpenCommitSha] = useState('');
   const [commitDetails, setCommitDetails] = useState<Record<string, { loading: boolean; error?: string; files?: { filename: string; status?: string; additions?: number; deletions?: number; patch?: string | null }[] }>>({});
+  const routePr = prSelectionFromTabData(tab.data);
+  const routePrKey = routePr ? `${routePr.providerId ?? ''}|${routePr.repoFullName}|${routePr.number}` : '';
+
+  // History navigation can change the route while this tab stays mounted (for
+  // example PR detail → PR list). Keep local selection state in sync with it.
+  useEffect(() => {
+    setSelected((prev) => {
+      const prevKey = prev ? `${prev.providerId ?? ''}|${prev.repoFullName}|${prev.number}` : '';
+      return prevKey === routePrKey ? prev : routePr;
+    });
+  }, [routePrKey]);
+
+  const selectPullRequest = useCallback((next: PrRouteSelection | null): void => {
+    setSelected(next);
+    const state = useApp.getState();
+    const currentTab = state.tabs.find((t) => t.id === tab.id);
+    if (!currentTab) return;
+    state.navigateTab(tab.id, {
+      data: {
+        ...(currentTab.data ?? {}),
+        selectedPr: next ? { providerId: next.providerId, repoFullName: next.repoFullName, number: next.number } : null,
+      },
+    });
+  }, [tab.id]);
+
+  const backToPullRequestList = useCallback((): void => {
+    const state = useApp.getState();
+    const previous = state.navigationHistory[state.navigationIndex - 1]?.tab;
+    if (previous?.id === tab.id && !prSelectionFromTabData(previous.data)) {
+      state.goBack();
+      return;
+    }
+    selectPullRequest(null);
+  }, [selectPullRequest, tab.id]);
 
   const provider = providers.find((p) => p.id === providerId);
   const providerOptions = useMemo(() => {
@@ -481,11 +546,11 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
         void loadPrs(repoFilter, true);
         return;
       }
-      void loadPrs(repoFilter, true).then(() => { setSelected({ providerId: d.providerId, repoFullName: d.repoFullName, number: d.number }); });
+      void loadPrs(repoFilter, true).then(() => { selectPullRequest({ providerId: d.providerId, repoFullName: d.repoFullName, number: d.number }); });
     };
     window.addEventListener('atlas:pr-created', onCreated);
     return () => window.removeEventListener('atlas:pr-created', onCreated);
-  }, [providerId, repoFilter, loadPrs, scopeActive, scopedRepo]);
+  }, [providerId, repoFilter, loadPrs, scopeActive, scopedRepo, selectPullRequest]);
 
   useEffect(() => {
     setInlineTarget(null);
@@ -561,7 +626,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
   const applySavedSearch = (saved: PullRequestSavedSearch): void => {
     if (saved.providerId && (saved.providerId === ALL_PROVIDERS ? providers.length > 1 : providers.some((p) => p.id === saved.providerId))) {
       setProviderId(saved.providerId);
-      setSelected(null);
+      selectPullRequest(null);
       setDetail(null);
     }
     if (!scopeActive && saved.repoFullName !== undefined) setRepoFilter(saved.repoFullName || 'all');
@@ -698,7 +763,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
     if (!ok) return;
     await detailAction('delete-pr', async () => {
       await window.atlas.providers.invoke('deletePullRequest', { id: selectedProviderId, repoFullName: selected.repoFullName, number: selected.number });
-      setSelected(null); setDetail(null);
+      selectPullRequest(null); setDetail(null);
       await loadPrs(repoFilter, true);
     }, 'Pull request deleted');
   };
@@ -855,7 +920,8 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
     if (!detail || !localRepoForDetail || busy) return;
     setBusy('local-resolve');
     try {
-      await window.atlas.git.invoke(localRepoForDetail.path, 'checkout', { target: detail.sourceBranch });
+      const switched = await checkoutBranchInRepoAction(localRepoForDetail.path, detail.sourceBranch);
+      if (!switched) return;
       let snap: RepoSnapshot;
       try {
         snap = await window.atlas.git.invoke(localRepoForDetail.path, 'merge', { branch: detail.targetBranch });
@@ -1157,7 +1223,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
       if (!items.length) throw new Error('No pull request objects were found in the pasted export.');
       setOfflinePrs(items);
       setOfflinePr(items[0]);
-      setSelected(null);
+      selectPullRequest(null);
       s.toast('success', 'PR export imported', `${items.length} pull request(s) available for offline review.`);
     } catch (err) { s.toast('error', 'Import failed', errMsg(err)); }
   };
@@ -1337,6 +1403,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
           <GitPullRequest size={17} color="var(--accent)" />
           <b className="u-fs-13-5 u-mr-4">{scopeActive ? `Pull requests · ${scopedRepoLabel}` : 'All Pull Requests'}</b>
           <span className="grow" />
+          <button className="mini-btn" title="Open Repositories & Groups" onClick={() => s.newTab('repo-management')}><FolderGit2 size={12} /> Repositories</button>
           {scoped && <button className="mini-btn" title="Show open pull requests across all repositories" onClick={openAllPrs}><Globe size={12} /> All repositories</button>}
           <button className="mini-btn" title="Copy loaded PRs as JSON for offline review/reporting" onClick={() => void exportOfflinePrs()}><Copy size={12} /> Export</button>
           <button className="mini-btn" title="Import a PR JSON export for offline review" onClick={() => void importOfflinePrs()}><Upload size={12} /> Import</button>
@@ -1345,7 +1412,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
         </div>
         <div className="u-p-8-10 u-bb-1-solid-border u-d-flex u-fd-column u-gap-7">
           <div className="row u-wrap-wrap">
-            <select className="select sm u-flex-1" value={providerId} onChange={(e) => { setProviderId(e.target.value); setSelected(null); setDetail(null); }}>
+            <select className="select sm u-flex-1" value={providerId} onChange={(e) => { setProviderId(e.target.value); selectPullRequest(null); setDetail(null); }}>
               {providerOptions.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
             {!scopeActive && (
@@ -1388,7 +1455,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
             <div className="commit-search u-flex-1 u-h-29">
               <Search size={12} color="var(--text-4)" />
               <input ref={searchInputRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search PRs… (GitHub qualifiers: is:draft, review:required, label:bug, project:…)" onKeyDown={(e) => { if (e.key === 'Enter') setQuery(search.trim()); }} className="u-w-100pct" />
-              {search && <button className="icon-btn xs" onClick={() => { setSearch(''); setQuery(''); }}><X size={12} /></button>}
+              {search && <button title="Clear search" className="icon-btn xs" onClick={() => { setSearch(''); setQuery(''); }}><X size={12} /></button>}
             </div>
             <div className="segmented">
               {([['open', 'Open'], ['closed', 'Closed / merged'], ['all', 'All']] as const).map(([st, label]) => (
@@ -1469,7 +1536,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
             </EmptyState>
           )}
           {offlinePrs.map((pr, index) => (
-            <button key={`offline-${pr.id}-${index}`} className={`pr-row ${offlinePr?.id === pr.id ? 'active' : ''}`} onClick={() => { setSelected(null); setDetail(null); setOfflinePr(pr); }}>
+            <button key={`offline-${pr.id}-${index}`} className={`pr-row ${offlinePr?.id === pr.id ? 'active' : ''}`} onClick={() => { selectPullRequest(null); setDetail(null); setOfflinePr(pr); }}>
               <GitPullRequest size={16} className="pr-icon closed" />
               <span className="pr-main">
                 <span className="pr-title">{pr.title}</span>
@@ -1486,7 +1553,7 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
             const active = Boolean(selected && selected.repoFullName === pr.repoFullName && selected.number === pr.number && (!selected.providerId || selected.providerId === pr.providerId));
             const queue = Boolean(pr.inMergeQueue || pr.mergeQueue);
             return (
-              <button key={pr.id} className={`pr-row ${active ? 'active' : ''}`} onClick={() => { setOfflinePr(null); setSelected({ providerId: pr.providerId, repoFullName: pr.repoFullName, number: pr.number }); }}>
+              <button key={pr.id} className={`pr-row ${active ? 'active' : ''}`} onClick={() => { setOfflinePr(null); selectPullRequest({ providerId: pr.providerId, repoFullName: pr.repoFullName, number: pr.number }); }}>
                 {pr.state === 'merged' ? <GitMerge size={16} className="pr-icon merged" /> : pr.state === 'closed' ? <GitPullRequest size={16} className="pr-icon closed" /> : <GitPullRequest size={16} className="pr-icon" />}
                 <span className="pr-main">
                   <span className="pr-title">{pr.title}</span>
@@ -1547,6 +1614,12 @@ export function PullRequestsPage({ tab }: { tab: TabState }) {
                 {offlinePr.url && <button className="btn sm u-mt-8" onClick={() => void window.atlas.app.openExternalUrl(offlinePr.url)}><ExternalLink size={12} /> Open on provider</button>}
               </div>
             </>
+          )}
+          {selected && (
+            <div className="detail-nav-row">
+              <button className="mini-btn" title="Back to the pull request list" onClick={backToPullRequestList}><ArrowLeft size={12} /> Pull requests</button>
+              <button className="mini-btn" title="Open Repositories & Groups" onClick={() => s.newTab('repo-management')}><FolderGit2 size={12} /> Repositories</button>
+            </div>
           )}
           {selected && detailLoading && !detail && <div className="empty-state"><Spinner size={22} /><p>Loading pull request #{selected.number}…</p></div>}
           {selected && detailError && <div className="notice error"><AlertTriangle size={15} /><span><b>Could not load pull request details.</b><br />{detailError}</span></div>}
@@ -2041,7 +2114,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
   const [filters, setFilters] = useState<IssueListFilters>(() => ({ ...(defaultIssueSaved?.filters ?? {}) }));
   const [debouncedFilters, setDebouncedFilters] = useState<IssueListFilters>(() => ({ ...(defaultIssueSaved?.filters ?? {}) }));
   const [activeSavedId, setActiveSavedId] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string | null>(initialData.key ? String(initialData.key) : null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() => issueSelectionFromTabData(initialData));
   const [detail, setDetail] = useState<Issue | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -2062,6 +2135,32 @@ export function IssuesPage({ tab }: { tab: TabState }) {
   const [offlineIssues, setOfflineIssues] = useState<Issue[]>([]);
   const [offlineIssue, setOfflineIssue] = useState<Issue | null>(null);
   const provider = providers.find((p) => p.id === providerId);
+  const routeIssueKey = issueSelectionFromTabData(tab.data) ?? '';
+
+  // Keep the local detail route in sync when Back/Forward restores this tab.
+  useEffect(() => {
+    setSelectedKey((prev) => ((prev ?? '') === routeIssueKey ? prev : (routeIssueKey || null)));
+  }, [routeIssueKey]);
+
+  const selectIssueKey = useCallback((next: string | null): void => {
+    setSelectedKey(next);
+    const state = useApp.getState();
+    const currentTab = state.tabs.find((t) => t.id === tab.id);
+    if (!currentTab) return;
+    state.navigateTab(tab.id, {
+      data: { ...(currentTab.data ?? {}), selectedIssueKey: next },
+    });
+  }, [tab.id]);
+
+  const backToIssueList = useCallback((): void => {
+    const state = useApp.getState();
+    const previous = state.navigationHistory[state.navigationIndex - 1]?.tab;
+    if (previous?.id === tab.id && !issueSelectionFromTabData(previous.data)) {
+      state.goBack();
+      return;
+    }
+    selectIssueKey(null);
+  }, [selectIssueKey, tab.id]);
 
   useEffect(() => { if (!providerId && providers.length) setProviderId(providers[0].id); }, [providers, providerId]);
 
@@ -2257,7 +2356,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
     const nextFilters = { ...(saved.filters ?? {}) };
     setFilters(nextFilters); setDebouncedFilters(nextFilters);
     setActiveSavedId(saved.id);
-    setSelectedKey(null); setDetail(null);
+    selectIssueKey(null); setDetail(null);
     s.toast('info', 'Saved issue view applied', saved.name);
   };
 
@@ -2399,7 +2498,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
         id: providerId, project: issueRepo(), repoFullName: issueRepo(), issueKey: issue.key, issueNumber: issue.number,
         targetRepoFullName: String(form.target).trim(),
       });
-      setSelectedKey(null); setDetail(null);
+      selectIssueKey(null); setDetail(null);
     }, `Issue transferred to ${String(form.target).trim()}`);
   };
 
@@ -2598,7 +2697,8 @@ export function IssuesPage({ tab }: { tab: TabState }) {
     try {
       const repoPath = String(v.repo);
       const branch = String(v.branch).trim();
-      await window.atlas.git.invoke(repoPath, 'createBranch', { name: branch, startPoint: String(v.base).trim() || undefined, checkout: true });
+      const result = await createBranchInRepoAction(repoPath, branch, String(v.base).trim() || undefined, true);
+      if (!result) return;
       const snap = await s.openRepo(repoPath);
       const linkKey = `${providerId}:${target.key}`;
       const existing = (s.prefs.issueBranchLinks ?? {})[linkKey] ?? [];
@@ -2641,7 +2741,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
       if (!items.length) throw new Error('No issue objects were found in the pasted export.');
       setOfflineIssues(items);
       setOfflineIssue(items[0]);
-      setSelectedKey(null);
+      selectIssueKey(null);
       setDetail(null);
       s.toast('success', 'Issue export imported', `${items.length} issue(s) available for offline review.`);
     } catch (err) { s.toast('error', 'Import failed', errMsg(err)); }
@@ -2695,6 +2795,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
       <div className="split-left">
         <div className="subview-top u-wrap-wrap u-gap-6">
           <CircleDot size={17} color="var(--accent)" /><b className="u-fs-13-5">Issues</b><span className="grow" />
+          <button className="mini-btn" title="Open Repositories & Groups" onClick={() => s.newTab('repo-management')}><FolderGit2 size={12} /> Repositories</button>
           {supportsProviderNotifications && (
             <>
               <button className="mini-btn" title="Show provider notifications and mentions" onClick={() => setNotificationsOpen((v) => !v)}>
@@ -2709,7 +2810,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
           <button className="icon-btn sm" title="Refresh issues" disabled={loading} onClick={() => { setDebouncedProject(project.trim()); void loadIssues(); }}><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
         </div>
         <div className="u-p-8-10 u-bb-1-solid-border u-d-flex u-fd-column u-gap-7">
-          <select className="select sm" value={providerId} onChange={(e) => { setProviderId(e.target.value); setIssues([]); issuesRef.current = []; setSelectedKey(null); setDetail(null); setProject(''); setDebouncedProject(''); }}>
+          <select className="select sm" value={providerId} onChange={(e) => { setProviderId(e.target.value); setIssues([]); issuesRef.current = []; selectIssueKey(null); setDetail(null); setProject(''); setDebouncedProject(''); }}>
             {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
           <Field label="Project / repository" hint={hint}>
@@ -2724,7 +2825,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
             <div className="commit-search u-flex-1 u-h-29">
               <Search size={12} color="var(--text-4)" />
               <input ref={searchInputRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search issues… (GitHub qualifiers: label:, assignee:, is:closed, mentions:)" onKeyDown={(e) => { if (e.key === 'Enter') setQuery(search.trim()); }} className="u-w-100pct" />
-              {search && <button className="icon-btn xs" onClick={() => { setSearch(''); setQuery(''); }}><X size={12} /></button>}
+              {search && <button title="Clear search" className="icon-btn xs" onClick={() => { setSearch(''); setQuery(''); }}><X size={12} /></button>}
             </div>
             <div className="segmented">
               {([['open', 'Open'], ['closed', 'Closed'], ['all', 'All']] as const).map(([st, label]) => (
@@ -2801,7 +2902,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
             </EmptyState>
           )}
           {offlineIssues.map((is, index) => (
-            <button key={`offline-${is.id}-${index}`} className={`pr-row ${offlineIssue?.id === is.id ? 'active' : ''}`} onClick={() => { setSelectedKey(null); setDetail(null); setOfflineIssue(is); }}>
+            <button key={`offline-${is.id}-${index}`} className={`pr-row ${offlineIssue?.id === is.id ? 'active' : ''}`} onClick={() => { selectIssueKey(null); setDetail(null); setOfflineIssue(is); }}>
               <CircleDot size={16} className="pr-icon closed" />
               <span className="pr-main">
                 <span className="pr-title">{is.title}</span>
@@ -2815,7 +2916,7 @@ export function IssuesPage({ tab }: { tab: TabState }) {
             </button>
           ))}
           {issues.map((is) => (
-            <button key={is.id} className={`pr-row ${selectedKey === is.key ? 'active' : ''}`} onClick={() => { setOfflineIssue(null); setSelectedKey(is.key); setDetail(null); setIssuePinned(false); }}>
+            <button key={is.id} className={`pr-row ${selectedKey === is.key ? 'active' : ''}`} onClick={() => { setOfflineIssue(null); selectIssueKey(is.key); setDetail(null); setIssuePinned(false); }}>
               {is.state === 'open' ? <CircleDot size={16} className="pr-icon" /> : <Check size={16} className="pr-icon closed" />}
               <span className="pr-main">
                 <span className="pr-title">{is.title}</span>
@@ -2873,6 +2974,12 @@ export function IssuesPage({ tab }: { tab: TabState }) {
               </div>
               {offlineIssue.url && <button className="btn sm" onClick={() => void window.atlas.app.openExternalUrl(offlineIssue.url)}><ExternalLink size={12} /> Open on provider</button>}
             </>
+          )}
+          {selectedKey && (
+            <div className="detail-nav-row">
+              <button className="mini-btn" title="Back to the issue list" onClick={backToIssueList}><ArrowLeft size={12} /> Issues</button>
+              <button className="mini-btn" title="Open Repositories & Groups" onClick={() => s.newTab('repo-management')}><FolderGit2 size={12} /> Repositories</button>
+            </div>
           )}
           {selectedKey && detailLoading && !issue && <div className="empty-state"><Spinner size={22} /><p>Loading issue…</p></div>}
           {selectedKey && detailError && <div className="notice warn"><AlertTriangle size={14} /><span><b>Some issue details could not be loaded.</b><br />{detailError}</span></div>}

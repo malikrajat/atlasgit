@@ -6,6 +6,7 @@ pub mod logger;
 pub mod net;
 pub mod notify;
 pub mod providers;
+pub mod ssh_alias;
 pub mod team;
 pub mod updater;
 pub mod vault;

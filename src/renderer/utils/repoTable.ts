@@ -25,12 +25,20 @@ export function repoStatus(r: KnownRepo): RepoStatusMeta {
   return { key: 'clean', label: 'Clean', tone: 'green', rank: 3 };
 }
 
-export type RepoSortKey = 'name' | 'workspace' | 'account' | 'branch' | 'status' | 'lastOpened';
+export type RepoSortKey = 'name' | 'workspace' | 'account' | 'branch' | 'status' | 'modified' | 'lastOpened';
 export type SortDir = 'asc' | 'desc';
 
 export interface RepoSortState {
   key: RepoSortKey;
   dir: SortDir;
+}
+
+/** Default repository listing order: worked-on/modified repositories first, clean repositories last. */
+export const DEFAULT_REPO_SORT: RepoSortState = { key: 'status', dir: 'asc' };
+
+/** Most recent meaningful change signal: working-tree modification time, falling back to last opened. */
+export function repoChangedAt(r: KnownRepo): number {
+  return (r.lastModifiedAt && r.lastModifiedAt > 0) ? r.lastModifiedAt : (r.lastOpenedAt || 0);
 }
 
 export interface RepoLookups {
@@ -77,14 +85,25 @@ export function compareRepoRows(a: KnownRepo, b: KnownRepo, sort: RepoSortState,
     case 'branch':
       diff = collator.compare(a.currentBranch ?? '', b.currentBranch ?? '');
       break;
-    case 'status':
-      diff = repoStatus(a).rank - repoStatus(b).rank;
+    case 'status': {
+      const rankDiff = repoStatus(a).rank - repoStatus(b).rank;
+      if (rankDiff !== 0) {
+        diff = sort.dir === 'desc' ? -rankDiff : rankDiff;
+      } else {
+        // Inside one status group, recently modified repositories stay at the top.
+        const recency = (b.lastModifiedAt || 0) - (a.lastModifiedAt || 0);
+        diff = recency !== 0 ? recency : (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0);
+      }
+      break;
+    }
+    case 'modified':
+      diff = repoChangedAt(a) - repoChangedAt(b);
       break;
     case 'lastOpened':
       diff = (a.lastOpenedAt || 0) - (b.lastOpenedAt || 0);
       break;
   }
-  if (sort.dir === 'desc') diff = -diff;
+  if (sort.key !== 'status' && sort.dir === 'desc') diff = -diff;
   if (diff !== 0) return diff;
   return collator.compare(repoDisplayName(a), repoDisplayName(b)) || collator.compare(a.path, b.path);
 }

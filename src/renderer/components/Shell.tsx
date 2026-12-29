@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   Bell,
   BookOpen,
   Boxes,
@@ -119,6 +121,8 @@ export function TitleBar() {
   const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
   const activeTabPinned = Boolean(activeTab?.pinned) || activeTab?.kind === 'start';
   const repoTabCount = s.tabs.filter((tab) => tab.kind === 'repo' && !tab.pinned).length;
+  const canGoBack = s.navigationIndex > 0;
+  const canGoForward = s.navigationIndex >= 0 && s.navigationIndex < s.navigationHistory.length - 1;
 
   useEffect(() => {
     if (!open) return;
@@ -247,6 +251,34 @@ export function TitleBar() {
   return (
     <div className="titlebar">
       <div className="titlebar-brand"><BrandMark size={17} /><span>AtlasGit</span></div>
+      <div className="titlebar-nav" role="group" aria-label="Page navigation">
+        <button
+          className="icon-btn sm titlebar-nav-btn"
+          title={canGoBack ? 'Back to the previous page' : 'No previous page'}
+          aria-label="Go back"
+          disabled={!canGoBack}
+          onClick={() => s.goBack()}
+        >
+          <ArrowLeft size={15} />
+        </button>
+        <button
+          className="icon-btn sm titlebar-nav-btn"
+          title={canGoForward ? 'Forward to the next page' : 'No next page'}
+          aria-label="Go forward"
+          disabled={!canGoForward}
+          onClick={() => s.goForward()}
+        >
+          <ArrowRight size={15} />
+        </button>
+        <button
+          className={`titlebar-repos-btn ${activeTab?.kind === 'repo-management' ? 'active' : ''}`}
+          title="Open Repositories & Groups"
+          aria-label="Open Repositories and Groups"
+          onClick={() => { if (activeTab?.kind !== 'repo-management') s.newTab('repo-management'); }}
+        >
+          <FolderGit2 size={14} /><span>Repositories</span>
+        </button>
+      </div>
       <div className="menu-root" ref={rootRef}>
         {menus.map((m) => (
           <div key={m.name} className="menu-entry">
@@ -555,11 +587,11 @@ export function StatusBar() {
     <div className="statusbar status-ribbon" role="region" aria-label="Repository context ribbon">
       {a ? (
         <>
-          <span className="sb-item" title="Active repository"><FolderGit2 size={13} /> {a.snap.name}</span>
-          <span className="sb-item"><GitBranch size={13} /> {a.snap.head.branch ?? (a.snap.head.type === 'detached' ? `detached @ ${a.snap.head.sha?.slice(0, 7)}` : 'unborn')}</span>
+          <span className="sb-item" title={`Active repository: ${a.snap.path}`}><FolderGit2 size={13} /> {a.snap.name}</span>
+          <span className="sb-item" title={`Current branch: ${a.snap.head.branch ?? (a.snap.head.type === 'detached' ? 'detached HEAD' : 'unborn')}${a.snap.head.upstream ? ` → ${a.snap.head.upstream}` : ''}`}><GitBranch size={13} /> {a.snap.head.branch ?? (a.snap.head.type === 'detached' ? `detached @ ${a.snap.head.sha?.slice(0, 7)}` : 'unborn')}</span>
           {a.snap.ahead > 0 && <span className="sb-item success-text" title="Commits ahead of upstream">↑{a.snap.ahead}</span>}
           {a.snap.behind > 0 && <span className="sb-item warning-text" title="Commits behind upstream">↓{a.snap.behind}</span>}
-          {a.snap.files.length > 0 && <span className="sb-item"><GitCommitHorizontal size={13} /> {a.snap.files.length} {t('changed')}</span>}
+          {a.snap.files.length > 0 && <span className="sb-item" title="Uncommitted changes in the working tree"><GitCommitHorizontal size={13} /> {a.snap.files.length} {t('changed')}</span>}
           {a.snap.operation.kind && <span className="sb-item warning-text" title="Operation in progress"><Activity size={13} /> {a.snap.operation.kind} {t('in progress')}</span>}
         </>
       ) : (
@@ -597,7 +629,7 @@ export function StatusBar() {
         )}
       </div>
       <button className="sb-btn" onClick={() => s.setPreferencesOpen(true, 'About')} title={t('About AtlasGit')}><CircleHelp size={13} /> {t('Support')}</button>
-      <span className="sb-version">v{s.bootInfo?.appVersion ?? '2.0.0'}</span>
+      <span className="sb-version">v{s.bootInfo?.appVersion ?? '2.1.0'}</span>
     </div>
   );
 }

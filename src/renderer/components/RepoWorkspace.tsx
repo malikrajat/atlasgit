@@ -15,8 +15,6 @@ import {
   GitPullRequest,
   Info,
   Layers,
-  PanelLeft,
-  PanelLeftClose,
   PanelRight,
   PanelRightClose,
   Plus,
@@ -228,11 +226,13 @@ function RepoToolbar({ snap, repoPath, tab }: { snap: RepoSnapshot; repoPath: st
   return (
     <div className="repo-toolbar" ref={rootRef}>
       <div className="repo-toolbar-left">
-        <button className="icon-btn" title={s.leftCollapsed ? 'Show left panel (Ctrl+Alt+L)' : 'Hide left panel (Ctrl+Alt+L)'} onClick={() => s.updateLayout({ leftCollapsed: !s.leftCollapsed })}>
-          {s.leftCollapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
-        </button>
         <div className="u-pos-relative">
-          <button className="repo-select" onClick={() => { setRepoMenu((v) => !v); closeAll(); setRepoMenu(!repoMenu); }}>
+          <button
+            className="repo-select"
+            title={`Repository: ${tab.title || snap.name} (${snap.path})`}
+            aria-label={`Repository: ${tab.title || snap.name}. Click to switch repository`}
+            onClick={() => { closeAll(); setRepoMenu(!repoMenu); }}
+          >
             <span className="rs-label">repository</span>
             <span className="rs-value"><span>{tab.title || snap.name}</span><ChevronDown size={13} /></span>
           </button>
@@ -310,11 +310,16 @@ function RepoToolbar({ snap, repoPath, tab }: { snap: RepoSnapshot; repoPath: st
         </button>
         <div className="repo-divider" />
         <div className="u-pos-relative">
-          <button className="branch-select" onClick={() => { setBranchMenu((v) => !v); setRepoMenu(false); setPullMenu(false); setPushMenu(false); setMoreMenu(false); }}>
+          <button
+            className="branch-select"
+            title={`Branch: ${currentLabel}${snap.head.upstream ? ` → ${snap.head.upstream}` : ''}. Click to switch branch`}
+            aria-label={`Branch: ${currentLabel}. Click to switch branch`}
+            onClick={() => { setBranchMenu((v) => !v); setRepoMenu(false); setPullMenu(false); setPushMenu(false); setMoreMenu(false); }}
+          >
             <span className="rs-label">branch</span>
             <span className="bs-value">
               <span className="color-dot" style={{ background: colorForSeed(currentLabel, GRAPH_PALETTE) }} />
-              <span>{currentLabel}</span>
+              <span className="bs-name">{currentLabel}</span>
               {snap.ahead > 0 && <span className="success-text u-fs-11">↑{snap.ahead}</span>}
               {snap.behind > 0 && <span className="warning-text u-fs-11">↓{snap.behind}</span>}
               <ChevronDown size={13} />

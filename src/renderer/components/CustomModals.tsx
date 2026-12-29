@@ -39,7 +39,7 @@ import type {
   PullRequestProjectFieldValue, PullRequestProjectOption, PullRequestUserOption, RebasePreview, RepoSnapshot,
 } from '../../shared/types';
 import { DEFAULT_GITFLOW } from '../../shared/defaults';
-import { activeRepo, ensureAiReady, confirmAiSend, requireRepo } from '../actions';
+import { activeRepo, createBranchInRepoAction, ensureAiReady, confirmAiSend, requireRepo } from '../actions';
 import { Modal, Field, Check, Spinner } from './ui';
 import { FolderImportModal } from './FolderImportModal';
 import { MarkdownComposer } from './MarkdownComposer';
@@ -1595,7 +1595,8 @@ function PrCreateModal({ data }: { data: Record<string, unknown> }) {
     if (!shas.length) { setPrepareError('Select at least one commit to cherry-pick.'); return; }
     setPrepareBusy('prepare'); setPrepareError('');
     try {
-      await window.atlas.git.invoke(localRepo, 'createBranch', { name: branch, startPoint: from, checkout: true });
+      const created = await createBranchInRepoAction(localRepo, branch, from, true);
+      if (!created) return;
       let snap: RepoSnapshot;
       try {
         snap = await window.atlas.git.invoke(localRepo, 'cherryPick', { shas });

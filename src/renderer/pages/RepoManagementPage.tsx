@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -31,7 +31,7 @@ import { relativeTime } from '../utils/format';
 import { analyzeRepo } from '../utils/repoActions';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import {
-  groupRepoRows, repoDisplayName, repoStatus, sortRepoRows,
+  DEFAULT_REPO_SORT, groupRepoRows, repoChangedAt, repoDisplayName, repoStatus, sortRepoRows,
   type RepoGroupBy, type RepoLookups, type RepoSortKey, type RepoSortState,
 } from '../utils/repoTable';
 import { EmptyState, Spinner } from '../components/ui';
@@ -60,13 +60,18 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
   const s = useApp();
   const [selected, setSelected] = useState<string>(typeof tab.data?.workspaceId === 'string' && tab.data.workspaceId ? tab.data.workspaceId : 'all');
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<RepoSortState | null>(null);
+  const [sort, setSort] = useState<RepoSortState | null>(DEFAULT_REPO_SORT);
   const [groupBy, setGroupBy] = useState<RepoGroupBy>('none');
   const [shared, setShared] = useState<SharedWorkspace[]>([]);
   const [sharedLoading, setSharedLoading] = useState(false);
   const [sharedError, setSharedError] = useState('');
   const [bulk, setBulk] = useState<{ label: string; current: number; total: number; repo: string } | null>(null);
   const [bulkResults, setBulkResults] = useState<string[] | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const tableTopRailRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const [tableScrollWidth, setTableScrollWidth] = useState(0);
+  const [tableOverflows, setTableOverflows] = useState(false);
   const teamConnected = Boolean(s.bootInfo?.teamConnected);
 
   const loadShared = useCallback(async (): Promise<void> => {
@@ -124,14 +129,47 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
     label: accountLabels[p.id], value: p.id,
   }))];
   const lookups = useMemo<RepoLookups>(() => ({ workspaces: s.workspaces, accountLabels }), [s.workspaces, accountLabels]);
-  const sortedRows = useMemo(() => sortRepoRows(rows, sort, lookups), [rows, sort, lookups]);
+  const sortedRows = useMemo(() => sortRepoRows(rows, sort ?? DEFAULT_REPO_SORT, lookups), [rows, sort, lookups]);
   const groups = useMemo(() => groupRepoRows(sortedRows, groupBy, lookups), [sortedRows, groupBy, lookups]);
-  const toggleSort = (key: RepoSortKey): void => {
-    setSort((cur) => {
-      if (!cur || cur.key !== key) return { key, dir: 'asc' };
-      if (cur.dir === 'asc') return { key, dir: 'desc' };
-      return null;
+  const syncTableScrollMetrics = useCallback((): void => {
+    const scroller = tableScrollRef.current;
+    if (!scroller) return;
+    const width = scroller.scrollWidth;
+    // The scroller's vertical scrollbar makes its client area slightly narrower
+    // than the rail above it. Extend the rail's scroll range by the same amount
+    // so it reaches the same right edge as the native bottom scrollbar.
+    const verticalScrollbar = Math.max(0, scroller.offsetWidth - scroller.clientWidth);
+    const railWidth = width + verticalScrollbar;
+    setTableScrollWidth((prev) => (prev === railWidth ? prev : railWidth));
+    setTableOverflows((prev) => {
+      const next = width > scroller.clientWidth + 1;
+      return prev === next ? prev : next;
     });
+    const rail = tableTopRailRef.current;
+    if (rail && Math.abs(rail.scrollLeft - scroller.scrollLeft) > 1) rail.scrollLeft = scroller.scrollLeft;
+  }, []);
+  useEffect(() => {
+    const scroller = tableScrollRef.current;
+    if (!scroller) return;
+    syncTableScrollMetrics();
+    const observer = new ResizeObserver(syncTableScrollMetrics);
+    observer.observe(scroller);
+    if (tableRef.current) observer.observe(tableRef.current);
+    const frame = window.requestAnimationFrame(syncTableScrollMetrics);
+    return () => { observer.disconnect(); window.cancelAnimationFrame(frame); };
+  }, [groups, syncTableScrollMetrics]);
+  const syncTableFromTopRail = (): void => {
+    const scroller = tableScrollRef.current;
+    const rail = tableTopRailRef.current;
+    if (scroller && rail && Math.abs(scroller.scrollLeft - rail.scrollLeft) > 1) scroller.scrollLeft = rail.scrollLeft;
+  };
+  const syncTopRailFromTable = (): void => {
+    const scroller = tableScrollRef.current;
+    const rail = tableTopRailRef.current;
+    if (scroller && rail && Math.abs(rail.scrollLeft - scroller.scrollLeft) > 1) rail.scrollLeft = scroller.scrollLeft;
+  };
+  const toggleSort = (key: RepoSortKey): void => {
+    setSort((cur) => (cur && cur.key === key && cur.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' }));
   };
   const setGitAccount = async (path: string, gitAccountId: string): Promise<void> => {
     try {
@@ -286,7 +324,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
         )}
         {bulkResults && (
           <div className="card u-mb-14">
-            <div className="row between u-mb-8"><h3 className="u-m-0"><Layers size={14} /> Multi-repository operation results</h3><button className="icon-btn sm" onClick={() => setBulkResults(null)}><X size={14} /></button></div>
+            <div className="row between u-mb-8"><h3 className="u-m-0"><Layers size={14} /> Multi-repository operation results</h3><button title="Close details" className="icon-btn sm" onClick={() => setBulkResults(null)}><X size={14} /></button></div>
             <pre className="u-m-0 u-ws-pre-wrap u-font-mono u-fs-11-5 u-lh-1-6 u-color-text-2 u-select-text">{bulkResults.join('\n')}</pre>
           </div>
         )}
@@ -322,7 +360,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
               <div className="rm-toolbar">
                 <div className="commit-search u-flex-1 u-max-w-380 u-h-30">
                   <Search size={13} color="var(--text-4)" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter repositories by name, path, branch or status…" className="u-w-100pct" />
-                  {search && <button className="icon-btn xs" onClick={() => setSearch('')}><X size={12} /></button>}
+                  {search && <button title="Clear search" className="icon-btn xs" onClick={() => setSearch('')}><X size={12} /></button>}
                 </div>
                 <label className="row u-gap-4 u-fs-11-5 dim u-ws-nowrap" title="Group repositories by column">
                   <span>Group by</span>
@@ -356,7 +394,21 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                   {s.knownRepos.length === 0 ? 'Open, clone, initialize or import a whole folder of Git repositories. They will be listed here with live branch and status information.' : 'Try a different repo group filter or clear the search box.'}
                 </EmptyState>
               ) : (
-                <table className="data-table">
+                <>
+                  {tableOverflows && (
+                    <div
+                      ref={tableTopRailRef}
+                      className="rm-table-scroll-top"
+                      onScroll={syncTableFromTopRail}
+                      role="group"
+                      aria-label="Scroll repositories table horizontally"
+                      title="Drag to scroll the repositories table sideways"
+                    >
+                      <div style={{ width: `${tableScrollWidth}px` }} />
+                    </div>
+                  )}
+                  <div className="rm-table-scroll" ref={tableScrollRef} onScroll={syncTopRailFromTable}>
+                    <table className="data-table" ref={tableRef}>
                   <thead>
                     <tr>
                       <th className="u-w-34" />
@@ -365,6 +417,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                       {sortHeader('account', 'Git account')}
                       {sortHeader('branch', 'Branch')}
                       {sortHeader('status', 'Status')}
+                      {sortHeader('modified', 'Last modified')}
                       {sortHeader('lastOpened', 'Last opened')}
                       <th className="u-text-right">Actions</th>
                     </tr>
@@ -373,7 +426,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                     <tbody key={group.key}>
                       {groupBy !== 'none' && (
                         <tr className="group-row">
-                          <td colSpan={8}>
+                          <td colSpan={9}>
                             <span className="group-label">{group.label}</span>
                             <span className="badge">{group.rows.length}</span>
                           </td>
@@ -414,6 +467,7 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                                 {(r.behind ?? 0) > 0 && <span className="badge amber">↓{r.behind}</span>}
                               </div>
                             </td>
+                            <td className="dim u-fs-11-5 u-ws-nowrap" title={r.lastModifiedAt ? 'Newest changed file in the working tree' : 'Falls back to last opened time when the working tree is clean'}>{relativeTime(repoChangedAt(r)) || '—'}</td>
                             <td className="dim u-fs-11-5 u-ws-nowrap">{relativeTime(r.lastOpenedAt) || '—'}</td>
                             <td>
                               <div className="cell-actions">
@@ -429,7 +483,9 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
                       })}
                     </tbody>
                   ))}
-                </table>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
 
@@ -469,4 +525,3 @@ export function RepoManagementPage({ tab }: { tab: TabState }) {
     </div>
   );
 }
-

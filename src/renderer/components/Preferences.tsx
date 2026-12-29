@@ -252,9 +252,9 @@ function FontSizePref({ value, onCommit }: { value: number; onCommit: (v: number
   return (
     <div className="font-size-pref">
       <div className="fs-control">
-        <button type="button" className="fs-step" disabled={value <= 12} onClick={() => void onCommit(clamp(value - 1))} aria-label="Decrease reading size"><Minus size={15} /></button>
+        <button title="Decrease reading size" type="button" className="fs-step" disabled={value <= 12} onClick={() => void onCommit(clamp(value - 1))} aria-label="Decrease reading size"><Minus size={15} /></button>
         <span className="fs-value">{value}<small>px</small></span>
-        <button type="button" className="fs-step" disabled={value >= 20} onClick={() => void onCommit(clamp(value + 1))} aria-label="Increase reading size"><Plus size={15} /></button>
+        <button title="Increase reading size" type="button" className="fs-step" disabled={value >= 20} onClick={() => void onCommit(clamp(value + 1))} aria-label="Increase reading size"><Plus size={15} /></button>
       </div>
       <div className="fs-presets" role="group" aria-label="Reading size presets">
         {([
@@ -342,7 +342,7 @@ export function Preferences() {
       <div className="pref-body">
         <aside className="pref-side">
           <button className="pref-exit" onClick={() => s.setPreferencesOpen(false)}><ArrowLeft size={17} /> Exit Preferences</button>
-          <div className="pref-search"><Search size={14} color="var(--text-4)" /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter preferences" onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { openSection(results[0].category, results[0].label); setQuery(''); } if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }} />{query && <button className="icon-btn xs" onClick={() => setQuery('')}><X size={13} /></button>}</div>
+          <div className="pref-search"><Search size={14} color="var(--text-4)" /><input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter preferences" onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { openSection(results[0].category, results[0].label); setQuery(''); } if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }} />{query && <button title="Clear search" className="icon-btn xs" onClick={() => setQuery('')}><X size={13} /></button>}</div>
           <div className="pref-profile-card"><span className="avatar" style={{ background: activeProfile?.avatarColor ?? 'var(--accent)' }}>{activeProfile?.initials ?? 'DP'}</span><div className="ppc-main"><div className="ppc-name">{activeProfile?.name ?? 'Default Profile'}</div><div className="ppc-sub">{activeProfile?.authorName ? `${activeProfile.authorName}${activeProfile.authorEmail ? ` · ${activeProfile.authorEmail}` : ''}` : 'No Git identity configured'}</div></div></div>
           <div className="pref-nav">
             {q ? (
@@ -392,7 +392,7 @@ export function Preferences() {
 }
 
 function bootInfoVersion(): string {
-  return useApp.getState().bootInfo?.appVersion ?? '2.0.0';
+  return useApp.getState().bootInfo?.appVersion ?? '2.1.0';
 }
 
 // ======================= General =======================
@@ -1374,7 +1374,7 @@ function AiProviderDialog({ existing, initialPresetId, presets, refreshPresets, 
       <div className="modal xl fade-in" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{existing ? `Edit AI Provider — ${existing.label}` : 'Add AI Provider'}</h2>
-          <button className="icon-btn sm" disabled={Boolean(busy)} onClick={onClose}><X size={17} /></button>
+          <button className="icon-btn sm" title="Close provider dialog" aria-label="Close provider dialog" disabled={Boolean(busy)} onClick={onClose}><X size={17} /></button>
         </div>
         <div className="modal-body ai-provider-dialog-body">
           <div className="ai-provider-layout">
@@ -1385,7 +1385,7 @@ function AiProviderDialog({ existing, initialPresetId, presets, refreshPresets, 
               </div>
               {showPresetForm && (
                 <div className="ai-custom-preset-form">
-                  <div className="row"><b className="u-fs-12">New reusable provider preset</b><span className="dim u-fs-11">for future or internal endpoints</span><span className="grow" /><button className="icon-btn xs" onClick={() => setShowPresetForm(false)}><X size={12} /></button></div>
+                  <div className="row"><b className="u-fs-12">New reusable provider preset</b><span className="dim u-fs-11">for future or internal endpoints</span><span className="grow" /><button title="Close dialog" className="icon-btn xs" onClick={() => setShowPresetForm(false)}><X size={12} /></button></div>
                   <div className="ai-preset-fields">
                     <Field label="Preset name"><input className="input" value={presetForm.name} onChange={(e) => setPresetForm({ ...presetForm, name: e.target.value })} placeholder="Acme AI Cloud" /></Field>
                     <Field label="Category"><input className="input" value={presetForm.category} onChange={(e) => setPresetForm({ ...presetForm, category: e.target.value })} placeholder="Custom & future providers" /></Field>
@@ -1612,7 +1612,7 @@ function LanguageSection() {
           <div className="row">
             <button className="btn primary sm" disabled={busy !== ''} onClick={() => void importLocale()}>{busy === 'import' ? <Spinner size={12} /> : <Upload size={13} />} {t('Import language file…')}</button>
             <button className="btn sm" disabled={busy !== ''} onClick={() => void exportTemplate()}>{busy === 'export' ? <Spinner size={12} /> : <Download size={13} />} {t('Export English template…')}</button>
-            <button className="btn sm" onClick={openFolder}><FolderOpen size={13} /> {t('Open languages folder')}</button>
+            <button className="btn sm" title="Open the folder that contains custom language files" onClick={openFolder}><FolderOpen size={13} /> {t('Open languages folder')}</button>
           </div>
         </PrefRow>
       </Group>
@@ -2062,7 +2062,7 @@ function AboutSection() {
   return (
     <>
       <h2>About AtlasGit</h2>
-      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '2.0.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
+      <p className="pref-sub">AtlasGit {boot?.appVersion ?? '2.1.0'} · open-source visual Git desktop client · MIT License. Independent project: not affiliated with, sponsored by, or endorsed by any other Git client or hosting vendor.</p>
       <div className="card u-max-w-760">
         <div className="row u-ai-flex-start u-gap-14">
           <BrandMark size={44} />
@@ -2072,7 +2072,7 @@ function AboutSection() {
           </div>
         </div>
         <div className="kv-grid u-grid-cols-150-1fr u-mt-14">
-          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '2.0.0'}</div>
+          <div className="kv-label">Version</div><div>{boot?.appVersion ?? '2.1.0'}</div>
           <div className="kv-label">License</div><div>MIT (open source)</div>
           <div className="kv-label">Git executable</div><div className="mono u-fs-11-5">{boot?.gitPath ?? 'git'} — {boot?.gitVersion || 'not detected'}</div>
           <div className="kv-label">Platform</div><div>{boot?.platform} · Tauri 2 · {navigator.userAgent.includes('Edg/') ? 'WebView2' : 'WebView'}</div>

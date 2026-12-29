@@ -618,20 +618,20 @@ function OrganizationsSection({ id }: { id: string }) {
                 <div key={m.id} className="list-row">
                   <Users size={14} color="var(--accent)" />
                   <div className="lrm"><div className="lrt">{m.login} {m.type && <span className="badge">{m.type}</span>}</div></div>
-                  {m.htmlUrl && <button className="mini-btn" onClick={() => openExternal(m.htmlUrl)}><ExternalLink size={12} /></button>}
+                  {m.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(m.htmlUrl)}><ExternalLink size={12} /></button>}
                   <button className="mini-btn" onClick={() => void setRole(m.login, m.login === 'admin' ? 'admin' : 'admin')} title="Set organization admin"><ShieldCheck size={12} /> Make admin</button>
                   <button className="mini-btn" onClick={() => void setRole(m.login, 'member')}>Make member</button>
-                  <button className="mini-btn danger" onClick={() => void removeMember(m.login)}><Trash2 size={12} /></button>
+                  <button title="Delete" className="mini-btn danger" onClick={() => void removeMember(m.login)}><Trash2 size={12} /></button>
                 </div>
               ))}
               <div className="u-mt-10">
-                <div className="row u-mb-4"><b className="u-fs-12">Outside collaborators ({outside.length})</b><span className="grow" /><button className="mini-btn" onClick={() => void loadOutside()}><RefreshCw size={12} /></button></div>
+                <div className="row u-mb-4"><b className="u-fs-12">Outside collaborators ({outside.length})</b><span className="grow" /><button title="Refresh" className="mini-btn" onClick={() => void loadOutside()}><RefreshCw size={12} /></button></div>
                 {outside.length === 0 && <div className="field-hint">No outside collaborators reported.</div>}
                 {outside.map((m) => (
                   <div key={m.id} className="list-row">
                     <Users size={14} /><div className="lrm"><div className="lrt">{m.login} <span className="badge">outside collaborator</span></div></div>
-                    {m.htmlUrl && <button className="mini-btn" onClick={() => openExternal(m.htmlUrl)}><ExternalLink size={12} /></button>}
-                    <button className="mini-btn danger" onClick={() => void removeMember(m.login)}><Trash2 size={12} /></button>
+                    {m.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(m.htmlUrl)}><ExternalLink size={12} /></button>}
+                    <button title="Delete" className="mini-btn danger" onClick={() => void removeMember(m.login)}><Trash2 size={12} /></button>
                   </div>
                 ))}
               </div>
@@ -650,10 +650,10 @@ function OrganizationsSection({ id }: { id: string }) {
                 <div key={t.id} className="list-row">
                   <Users size={14} color="var(--accent)" />
                   <div className="lrm"><div className="lrt">{t.name} <span className="badge">{t.slug}</span> {t.privacy && <span className="badge">{t.privacy}</span>} {t.permission && <span className="badge blue">{t.permission}</span>}</div>{t.description && <div className="lrs">{t.description}</div>}</div>
-                  {t.htmlUrl && <button className="mini-btn" onClick={() => openExternal(t.htmlUrl)}><ExternalLink size={12} /></button>}
+                  {t.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(t.htmlUrl)}><ExternalLink size={12} /></button>}
                   <button className="mini-btn accent" onClick={() => void openTeam(t)}><Search size={12} /> Manage</button>
-                  <button className="mini-btn" onClick={() => void editTeam(t)}><Pencil size={12} /></button>
-                  <button className="mini-btn danger" onClick={() => void deleteTeam(t)}><Trash2 size={12} /></button>
+                  <button title="Edit" className="mini-btn" onClick={() => void editTeam(t)}><Pencil size={12} /></button>
+                  <button title="Delete" className="mini-btn danger" onClick={() => void deleteTeam(t)}><Trash2 size={12} /></button>
                 </div>
               ))}
               {selectedTeam && (
@@ -663,7 +663,7 @@ function OrganizationsSection({ id }: { id: string }) {
                     <span className="grow" />
                     <button className="mini-btn accent" onClick={() => void addTeamMember(selectedTeam)}><Plus size={12} /> Add member</button>
                     <button className="mini-btn accent" onClick={() => void addTeamRepo(selectedTeam)}><Plus size={12} /> Add repository</button>
-                    <button className="icon-btn sm" onClick={() => setSelectedTeam(null)}><X size={13} /></button>
+                    <button title="Close details" className="icon-btn sm" onClick={() => setSelectedTeam(null)}><X size={13} /></button>
                   </div>
                   <div className="row wrap u-gap-6 u-mb-4">
                     <b className="u-fs-12">Members ({teamMembers.length})</b>
@@ -676,7 +676,7 @@ function OrganizationsSection({ id }: { id: string }) {
                   <div className="row u-mt-8 u-mb-4"><b className="u-fs-12">Repositories ({teamRepos.length})</b></div>
                   {teamRepos.length === 0 && <div className="field-hint">No repositories assigned to this team.</div>}
                   {teamRepos.map((r) => (
-                    <div key={r.id} className="list-row"><Layers size={13} /><div className="lrm"><div className="lrt">{r.fullName} <span className="badge">{Object.entries(r.permissions ?? {}).filter(([, v]) => v).map(([k]) => k).join(', ') || 'pull'}</span></div>{r.description && <div className="lrs">{r.description}</div>}</div><button className="mini-btn danger" onClick={() => void removeTeamRepo(selectedTeam, r)}><Trash2 size={12} /></button></div>
+                    <div key={r.id} className="list-row"><Layers size={13} /><div className="lrm"><div className="lrt">{r.fullName} <span className="badge">{Object.entries(r.permissions ?? {}).filter(([, v]) => v).map(([k]) => k).join(', ') || 'pull'}</span></div>{r.description && <div className="lrs">{r.description}</div>}</div><button title="Delete" className="mini-btn danger" onClick={() => void removeTeamRepo(selectedTeam, r)}><Trash2 size={12} /></button></div>
                   ))}
                 </div>
               )}
@@ -699,8 +699,8 @@ function OrganizationsSection({ id }: { id: string }) {
                     {r.description && <div className="lrs">{r.description}</div>}
                     <div className="row wrap u-gap-4 u-mt-4">{(r.permissions ?? []).map((p) => <span key={p} className="badge">{p}</span>)}</div>
                   </div>
-                  <button className="mini-btn" onClick={() => void saveRole(r)}><Pencil size={12} /></button>
-                  <button className="mini-btn danger" onClick={() => void deleteRole(r)}><Trash2 size={12} /></button>
+                  <button title="Edit" className="mini-btn" onClick={() => void saveRole(r)}><Pencil size={12} /></button>
+                  <button title="Delete" className="mini-btn danger" onClick={() => void deleteRole(r)}><Trash2 size={12} /></button>
                 </div>
               ))}
             </div>
@@ -733,7 +733,7 @@ function OrganizationsSection({ id }: { id: string }) {
           {tab === 'sso' && (
             <div className="stack">
               <div>
-                <div className="row u-mb-6"><b className="u-fs-12"><Lock size={12} /> SAML SSO credential authorizations ({creds.length})</b><span className="grow" /><button className="mini-btn" onClick={() => void loadCreds()}><RefreshCw size={12} /></button></div>
+                <div className="row u-mb-6"><b className="u-fs-12"><Lock size={12} /> SAML SSO credential authorizations ({creds.length})</b><span className="grow" /><button title="Refresh" className="mini-btn" onClick={() => void loadCreds()}><RefreshCw size={12} /></button></div>
                 {creds.length === 0 && <div className="field-hint">No SAML SSO credential authorizations returned.</div>}
                 {creds.map((c) => (
                   <div key={c.id} className="list-row">
@@ -761,8 +761,8 @@ function OrganizationsSection({ id }: { id: string }) {
                   {scimUsers.map((u) => (
                     <div key={u.id} className="list-row">
                       <Users size={13} /><div className="lrm"><div className="lrt">{u.userName} {u.displayName && <span className="dim">— {u.displayName}</span>} <span className={`badge ${u.active === false ? 'red' : 'green'}`}>{u.active === false ? 'inactive' : 'active'}</span></div><div className="lrs">id: {u.id}{u.externalId ? ` · external: ${u.externalId}` : ''}</div></div>
-                      <button className="mini-btn" onClick={() => void editScimUser(u)}><Pencil size={12} /></button>
-                      <button className="mini-btn danger" onClick={() => void deleteScimUser(u)}><Trash2 size={12} /></button>
+                      <button title="Edit" className="mini-btn" onClick={() => void editScimUser(u)}><Pencil size={12} /></button>
+                      <button title="Delete" className="mini-btn danger" onClick={() => void deleteScimUser(u)}><Trash2 size={12} /></button>
                     </div>
                   ))}
                 </div>
@@ -771,7 +771,7 @@ function OrganizationsSection({ id }: { id: string }) {
                   {scimGroups.map((g) => (
                     <div key={g.id} className="list-row">
                       <Users size={13} /><div className="lrm"><div className="lrt">{g.displayName}</div><div className="lrs">id: {g.id} · {(g.members ?? []).length} members</div></div>
-                      <button className="mini-btn danger" onClick={() => void deleteScimGroup(g)}><Trash2 size={12} /></button>
+                      <button title="Delete" className="mini-btn danger" onClick={() => void deleteScimGroup(g)}><Trash2 size={12} /></button>
                     </div>
                   ))}
                 </div>
@@ -901,7 +901,7 @@ function GistsSection({ id }: { id: string }) {
             <button className="mini-btn" onClick={() => void editGist(selected)}><Pencil size={12} /> Edit</button>
             <button className="mini-btn" onClick={() => void toggleStar(selected, !selected.starred)}><Tag size={12} /> {selected.starred ? 'Unstar' : 'Star'}</button>
             <button className="mini-btn danger" onClick={() => void deleteGist(selected)}><Trash2 size={12} /> Delete</button>
-            <button className="icon-btn sm" onClick={() => setSelected(null)}><X size={13} /></button>
+            <button title="Close details" className="icon-btn sm" onClick={() => setSelected(null)}><X size={13} /></button>
           </div>
           {selected.files.map((f) => (
             <div key={f.filename} className="u-mb-8">
@@ -929,7 +929,7 @@ function GistsSection({ id }: { id: string }) {
               <div className="row wrap u-gap-6"><b>{g.description || g.id}</b><span className="badge">{g.public ? 'public' : 'secret'}</span>{g.owner && <span className="badge blue">{g.owner}</span>}{g.starred && <span className="badge green">starred</span>}</div>
               <div className="row wrap u-gap-6 u-mt-4 field-hint u-fs-11-5">{g.files.map((f) => f.filename).join(', ')} · {g.comments ?? 0} comments{g.updatedAt ? ` · ${relativeTime(g.updatedAt)}` : ''}</div>
             </div>
-            {g.htmlUrl && <button className="mini-btn" onClick={() => openExternal(g.htmlUrl)}><ExternalLink size={12} /></button>}
+            {g.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(g.htmlUrl)}><ExternalLink size={12} /></button>}
             <button className="mini-btn accent" onClick={() => void openGist(g)}><Search size={12} /> View</button>
             <button className="mini-btn" onClick={() => void toggleStar(g, !g.starred)}><Tag size={12} /> {g.starred ? 'Unstar' : 'Star'}</button>
           </div>
@@ -1182,7 +1182,7 @@ function MarketplaceAppsSection({ id }: { id: string }) {
         ))}
         {selectedPlan && (
           <div className="pr-inline-card u-mt-8">
-            <div className="row u-mb-6"><b className="u-fs-12">Accounts for {selectedPlan.name || selectedPlan.id} ({accounts.length})</b><span className="grow" /><button className="icon-btn sm" onClick={() => setSelectedPlan(null)}><X size={13} /></button></div>
+            <div className="row u-mb-6"><b className="u-fs-12">Accounts for {selectedPlan.name || selectedPlan.id} ({accounts.length})</b><span className="grow" /><button title="Close details" className="icon-btn sm" onClick={() => setSelectedPlan(null)}><X size={13} /></button></div>
             {accounts.length === 0 && <div className="field-hint">No accounts subscribed to this plan.</div>}
             {accounts.map((a) => (
               <div key={a.id} className="list-row">
@@ -1229,13 +1229,13 @@ function MarketplaceAppsSection({ id }: { id: string }) {
               <span className="grow" />
               <button className="mini-btn accent" onClick={() => void updateInstallRepo(selectedInstall, true)}><Plus size={12} /> Add repository</button>
               <button className="mini-btn danger" onClick={() => void updateInstallRepo(selectedInstall, false)}><Trash2 size={12} /> Remove repository</button>
-              <button className="icon-btn sm" onClick={() => setSelectedInstall(null)}><X size={13} /></button>
+              <button title="Close details" className="icon-btn sm" onClick={() => setSelectedInstall(null)}><X size={13} /></button>
             </div>
             {installRepos.length === 0 && <div className="field-hint">No repositories returned for this installation.</div>}
             {installRepos.map((r) => (
               <div key={r.id} className="list-row">
                 <Layers size={13} /><div className="lrm"><div className="lrt">{r.fullName} {r.private ? <span className="badge amber">private</span> : <span className="badge green">public</span>}</div>{r.description && <div className="lrs">{r.description}</div>}</div>
-                {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+                {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
               </div>
             ))}
           </div>

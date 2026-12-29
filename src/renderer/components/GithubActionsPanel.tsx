@@ -189,7 +189,7 @@ function WorkflowsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo
             </div>
             <button className="mini-btn" onClick={() => void viewFile(w)}><FileCode2 size={12} /> {fileLoading ? 'Loading…' : 'View file'}</button>
             <button className="mini-btn accent" onClick={() => void dispatch(w)}><Play size={12} /> Dispatch</button>
-            {w.htmlUrl && <button className="mini-btn" onClick={() => openExternal(w.htmlUrl)}><ExternalLink size={12} /></button>}
+            {w.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(w.htmlUrl)}><ExternalLink size={12} /></button>}
           </div>
         </div>
       ))}
@@ -203,7 +203,7 @@ function WorkflowsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo
               {fileView.sha && <span className="badge">{fileView.sha.slice(0, 8)}</span>}
               <span className="grow" />
               {fileView.htmlUrl && <button className="mini-btn" onClick={() => openExternal(fileView.htmlUrl)}><ExternalLink size={12} /> Open on GitHub</button>}
-              <button className="icon-btn sm" onClick={() => setFileView(null)}><X size={14} /></button>
+              <button title="Close details" className="icon-btn sm" onClick={() => setFileView(null)}><X size={14} /></button>
             </div>
             {fileView.dispatchInputs && fileView.dispatchInputs.length > 0 && (
               <div className="notice info u-mb-8">
@@ -480,7 +480,7 @@ function RunsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                   <span className="grow" />
                   <button className="mini-btn" disabled={busyAction !== ''} onClick={() => void runAction('Re-run job', () => window.atlas.providers.invoke('rerunWorkflowJob', { id, repoFullName: repo.fullName, jobId: job.id }), 'Job re-run requested')}><RefreshCw size={12} /> Re-run job</button>
                   <button className="mini-btn accent" onClick={() => void loadJobLogs(job.id, job.status !== 'completed')}><FileCode2 size={12} /> {logsJobId === job.id ? 'Reload logs' : 'Show logs'}</button>
-                  {job.htmlUrl && <button className="mini-btn" onClick={() => openExternal(job.htmlUrl)}><ExternalLink size={12} /></button>}
+                  {job.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(job.htmlUrl)}><ExternalLink size={12} /></button>}
                 </div>
                 {(job.steps ?? []).length > 0 && (
                   <div className="u-mt-6">
@@ -510,7 +510,7 @@ function RunsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                 {logsFetchedAt && <span className="field-hint">Updated {relativeTime(logsFetchedAt)}</span>}
                 <button className="mini-btn" onClick={() => setLogsLive((v) => !v)}>{logsLive ? 'Stop live' : 'Go live'}</button>
                 <button className="mini-btn" disabled={logsLoading} onClick={() => void loadJobLogs(logsJobId, logsLive)}><RefreshCw size={12} className={logsLoading ? 'spin' : ''} /> Refresh</button>
-                <button className="icon-btn sm" onClick={() => { setLogsJobId(''); setLogsLive(false); setLogsContent(''); setLogsError(''); }}><X size={13} /></button>
+                <button title="Close details" className="icon-btn sm" onClick={() => { setLogsJobId(''); setLogsLive(false); setLogsContent(''); setLogsError(''); }}><X size={13} /></button>
               </div>
               {logsError && <div className="notice warn u-mb-4"><AlertTriangle size={13} /><span>{logsError}</span></div>}
               {logsLoading && logsContent === '' && <Loading label="Fetching job logs…" />}
@@ -526,7 +526,7 @@ function RunsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                   <Layers size={13} color="var(--accent)" />
                   <div className="lrm"><div className="lrt">{a.name} <span className="badge">{fmtBytes(a.sizeInBytes)}</span> {a.expired && <span className="badge red">expired</span>}</div><div className="lrs">{a.createdAt ? `Created ${relativeTime(a.createdAt)}` : ''}{a.expiresAt ? ` · expires ${formatDate(a.expiresAt, 'YYYY-MM-DD')}` : ''}</div></div>
                   {a.archiveDownloadUrl && <button className="mini-btn" onClick={() => openExternal(a.archiveDownloadUrl)}><Download size={12} /> Download</button>}
-                  <button className="mini-btn danger" onClick={() => void deleteRunArtifact(a)}><Trash2 size={12} /></button>
+                  <button title="Delete" className="mini-btn danger" onClick={() => void deleteRunArtifact(a)}><Trash2 size={12} /></button>
                 </div>
               ))}
             </div>
@@ -534,7 +534,7 @@ function RunsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
 
           {reports !== null && (
             <div className="pr-inline-card">
-              <div className="row u-mb-6"><ShieldCheck size={13} color="var(--accent)" /><b>Test / check reports ({reports.length})</b><span className="grow" /><button className="icon-btn sm" onClick={() => setReports(null)}><X size={13} /></button></div>
+              <div className="row u-mb-6"><ShieldCheck size={13} color="var(--accent)" /><b>Test / check reports ({reports.length})</b><span className="grow" /><button title="Close details" className="icon-btn sm" onClick={() => setReports(null)}><X size={13} /></button></div>
               {reports.length === 0 && <div className="field-hint">No check runs reported for this run's commit.</div>}
               {reports.map((r) => {
                 const anns = reportAnnotations[r.id];
@@ -550,7 +550,7 @@ function RunsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                       {r.skipped !== undefined && <span className="badge">{r.skipped} skipped</span>}
                       <span className="grow" />
                       {r.annotationsCount > 0 && <button className="mini-btn" onClick={() => void loadAnnotations(r.id)}><FileCode2 size={12} /> {r.annotationsCount} annotations</button>}
-                      {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+                      {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
                     </div>
                     {r.title && <div className="u-fs-12 u-mt-4"><b>{r.title}</b></div>}
                     {r.summary && <pre className="remote-file-content u-mt-4 u-mb-0">{r.summary}</pre>}
@@ -822,7 +822,7 @@ function ReportsSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
               {r.skipped !== undefined && <span className="badge">{r.skipped} skipped</span>}
               <span className="grow" />
               {r.annotationsCount > 0 && <button className="mini-btn" onClick={() => void loadAnns(r.id)}><FileCode2 size={12} /> {r.annotationsCount} annotations</button>}
-              {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+              {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
             </div>
             {r.title && <div className="u-fs-12 u-mt-4"><b>{r.title}</b></div>}
             {r.summary && <pre className="remote-file-content u-mt-6 u-mb-0">{r.summary}</pre>}
@@ -1170,7 +1170,7 @@ function SecretsVariablesSection({ id, repo }: { id: string; repo: RemoteReposit
                 <div className="lrs">{sec.updatedAt ? `Updated ${relativeTime(sec.updatedAt)}` : ''}{sec.createdAt ? ` · created ${formatDate(sec.createdAt, 'YYYY-MM-DD')}` : ''}</div>
               </div>
               <button className="mini-btn" onClick={() => { void s.openForm({ title: `Update secret ${sec.name}`, submitLabel: 'Update secret', size: 'md', fields: [{ name: 'value', label: 'New secret value', type: 'textarea', rows: 3, required: true }], onSubmit: async (values) => { await window.atlas.providers.invoke('saveActionSecret', { id, repoFullName: repo.fullName, name: sec.name, value: String(values.value), environmentName: environmentName.trim() || undefined }); } }).then((v) => { if (v) { s.toast('success', 'Secret updated', sec.name); void load(); } }).catch((err) => s.toast('error', 'Update failed', errMsg(err))); }}><Pencil size={12} /> Update</button>
-              <button className="mini-btn danger" onClick={() => void removeSecret(sec.name)}><Trash2 size={12} /></button>
+              <button title="Delete" className="mini-btn danger" onClick={() => void removeSecret(sec.name)}><Trash2 size={12} /></button>
             </div>
           ))}
         </div>
@@ -1187,7 +1187,7 @@ function SecretsVariablesSection({ id, repo }: { id: string; repo: RemoteReposit
                 <div className="lrs u-mt-4">{vr.updatedAt ? `Updated ${relativeTime(vr.updatedAt)}` : ''}{vr.createdAt ? ` · created ${formatDate(vr.createdAt, 'YYYY-MM-DD')}` : ''}</div>
               </div>
               <button className="mini-btn" onClick={() => void addVariable(vr)}><Pencil size={12} /> Edit</button>
-              <button className="mini-btn danger" onClick={() => void removeVariable(vr.name)}><Trash2 size={12} /></button>
+              <button title="Delete" className="mini-btn danger" onClick={() => void removeVariable(vr.name)}><Trash2 size={12} /></button>
             </div>
           ))}
         </div>
@@ -1266,7 +1266,7 @@ function RunnersSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
               <div key={i} className="notice info u-mb-4">
                 <Lock size={14} />
                 <div className="grow">
-                  <div className="row wrap u-gap-6"><b>Runner token</b>{tok.expiresAt && <span className="field-hint">expires {relativeTime(tok.expiresAt)}</span>}<span className="grow" /><button className="mini-btn" onClick={async () => { await window.atlas.app.clipboardWrite(tok.token); s.toast('success', 'Token copied'); }}><Copy size={12} /> Copy</button><button className="icon-btn xs" onClick={() => setTokens((prev) => prev.filter((_, idx) => idx !== i))}><X size={12} /></button></div>
+                  <div className="row wrap u-gap-6"><b>Runner token</b>{tok.expiresAt && <span className="field-hint">expires {relativeTime(tok.expiresAt)}</span>}<span className="grow" /><button className="mini-btn" onClick={async () => { await window.atlas.app.clipboardWrite(tok.token); s.toast('success', 'Token copied'); }}><Copy size={12} /> Copy</button><button title="Remove runner token" className="icon-btn xs" onClick={() => setTokens((prev) => prev.filter((_, idx) => idx !== i))}><X size={12} /></button></div>
                   <pre className="remote-file-content mono u-mt-4 u-mb-0 u-ws-anywhere">{tok.token}</pre>
                 </div>
               </div>
@@ -1284,7 +1284,7 @@ function RunnersSection({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
             {selected.busy ? <span className="badge amber">busy</span> : <span className="badge">idle</span>}
             {selected.ephemeral && <span className="badge purple">ephemeral</span>}
             <span className="grow" />
-            <button className="icon-btn sm" onClick={() => setSelected(null)}><X size={13} /></button>
+            <button title="Close details" className="icon-btn sm" onClick={() => setSelected(null)}><X size={13} /></button>
           </div>
           <div className="row wrap u-gap-6">
             <span className="badge">id {selected.id}</span>
@@ -1518,7 +1518,7 @@ export function GithubPackagesPanel({ id, repo }: { id: string; repo: RemoteRepo
                 <div className="lrt">Version {ver.version || ver.id} {(ver.tags ?? []).map((tg) => <span key={tg} className="badge purple">{tg}</span>)} <span className="badge">id {ver.id}</span></div>
                 <div className="lrs">{ver.createdAt ? `Created ${relativeTime(ver.createdAt)}` : ''}{ver.updatedAt ? ` · updated ${relativeTime(ver.updatedAt)}` : ''}{ver.metadata ? ` · ${Object.keys(ver.metadata).slice(0, 4).join(', ')}` : ''}</div>
               </div>
-              {ver.htmlUrl && <button className="mini-btn" onClick={() => openExternal(ver.htmlUrl)}><ExternalLink size={12} /></button>}
+              {ver.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(ver.htmlUrl)}><ExternalLink size={12} /></button>}
               <button className="mini-btn" title="Restore deleted version" onClick={() => void restoreVersion(selected, ver)}><RefreshCw size={12} /> Restore</button>
               <button className="mini-btn danger" onClick={() => void deleteVersion(selected, ver)}><Trash2 size={12} /> Delete</button>
             </div>

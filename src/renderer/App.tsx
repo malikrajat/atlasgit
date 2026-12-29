@@ -6,9 +6,11 @@ import { activeRepo } from './actions';
 import { shortcutMatches } from './utils/format';
 import { DEFAULT_SHORTCUTS } from '../shared/defaults';
 import { APP_CONFIG } from '../shared/config';
+import { setSshHostAliases } from '../shared/repoUrl';
 import { TitleBar, TabBar, StatusBar, BrandMark } from './components/Shell';
 import { ContextMenuHost } from './components/ContextMenu';
-import { DialogHost, Toasts } from './components/DialogHost';
+import { DialogHost, ErrorDialogHost, Toasts } from './components/DialogHost';
+import { GlobalTooltip } from './components/GlobalTooltip';
 import { RepoWorkspace } from './components/RepoWorkspace';
 import { Spinner } from './components/ui';
 import { isAppVisible, onVisibleInterval } from './runtime/timers';
@@ -126,6 +128,9 @@ export function App() {
       const now = Date.now();
       if (now - lastRefresh < 1200) return;
       lastRefresh = now;
+      // Pick up edits to ~/.ssh/config while the app stays open.
+      const aliases = window.atlas.app.getSshHostAliases?.();
+      if (aliases) void aliases.then(setSshHostAliases).catch(() => undefined);
       const a = activeRepo();
       if (a) void useApp.getState().refreshRepo(a.repoPath);
     };
@@ -268,7 +273,6 @@ export function App() {
   return (
     <div className="app-shell fade-in atlas-shell">
       <TitleBar />
-      <StatusBar />
       <TabBar />
       <div className="app-body">
         <Suspense fallback={<PageFallback />}>
@@ -287,9 +291,12 @@ export function App() {
           {activeTab?.kind === 'settings' && <StartPage />}
         </Suspense>
       </div>
+      <StatusBar />
       <Toasts />
       <ContextMenuHost />
       <DialogHost />
+      <ErrorDialogHost />
+      <GlobalTooltip />
       <Suspense fallback={null}>
         <CustomModalHost />
         {commandPaletteOpen && <CommandPalette />}

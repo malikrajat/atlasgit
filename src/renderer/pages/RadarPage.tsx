@@ -25,6 +25,7 @@ import { PROVIDER_META } from '../../shared/defaults';
 import type { Issue, RadarItem, ProviderConfig, PullRequest } from '../../shared/types';
 import { formatDate, relativeTime } from '../utils/format';
 import { EmptyState, Spinner, StatusPill } from '../components/ui';
+import { createBranchInRepoAction } from '../actions';
 
 interface RadarRow {
   id: string;
@@ -97,7 +98,7 @@ export function RadarPage() {
       out.push({
         id: `wip:${r.path}`, kind: 'wip', title: r.alias || r.name, status: r.dirty ? 'uncommitted changes' : 'clean',
         state: 'open', repo: r.name, branch: r.currentBranch, url: undefined, path: r.path, project: r.workspaceId,
-        updatedAt: new Date(r.lastOpenedAt).toISOString(), author: s.profiles.find((p) => p.id === s.activeProfileId)?.name,
+        updatedAt: new Date(r.lastModifiedAt || r.lastOpenedAt).toISOString(), author: s.profiles.find((p) => p.id === s.activeProfileId)?.name,
         detail: r.dirty ? `${r.currentBranch ?? 'detached'} · modified` : (r.currentBranch ?? 'clean'),
       });
     }
@@ -192,7 +193,16 @@ export function RadarPage() {
     return true;
   }, [providerFilter, workspaceFilter, statusFilter, search, workspaceKeys]);
 
-  const sortItems = (arr: (RadarRow & { pinned?: boolean; snoozed?: boolean })[]): typeof arr => [...arr].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+  const sortItems = (arr: (RadarRow & { pinned?: boolean; snoozed?: boolean })[]): typeof arr => [...arr].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff) return pinDiff;
+    // Local repository cards follow the same rule as the repository list: modified repositories first.
+    if (a.kind === 'wip' && b.kind === 'wip') {
+      const dirtyDiff = Number(a.status === 'clean') - Number(b.status === 'clean');
+      if (dirtyDiff) return dirtyDiff;
+    }
+    return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
+  });
 
   const tabItems = (t: RadarTab): (RadarRow & { pinned?: boolean; snoozed?: boolean })[] => {
     const base = t === 'snoozed' ? withPrefs.filter((x) => matchesFilters(x, true)) : withPrefs.filter((x) => matchesFilters(x, false));
@@ -234,14 +244,15 @@ export function RadarPage() {
         { name: 'branch', label: 'Branch name', value: suggested, required: true },
         { name: 'base', label: 'Base branch / revision (optional)', placeholder: 'Defaults to the current HEAD', value: '' },
       ],
-      onSubmit: async (val) => {
-        const repoPath = String(val.repo);
-        await window.atlas.git.invoke(repoPath, 'createBranch', { name: String(val.branch).trim(), startPoint: String(val.base).trim() || undefined, checkout: true });
-        const snap = await s.openRepo(repoPath);
-        if (snap) s.toast('success', 'Branch created and checked out', String(val.branch));
-      },
+      onSubmit: async () => {},
     }).catch(() => null);
-    void v;
+    if (!v) return;
+    const repoPath = String(v.repo);
+    const branch = String(v.branch).trim();
+    const result = await createBranchInRepoAction(repoPath, branch, String(v.base).trim() || undefined, true);
+    if (!result) return;
+    const snap = await s.openRepo(repoPath);
+    if (snap) s.toast('success', 'Branch created and checked out', branch);
   };
 
   const renderCard = (it: RadarRow & { pinned?: boolean; snoozed?: boolean }): ReactNode => {
@@ -323,7 +334,7 @@ export function RadarPage() {
           <div className="commit-search u-min-w-250 u-flex-1-1-250 u-h-32">
             <Search size={13} color="var(--text-4)" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, repo, branch, author…" className="u-w-100pct" />
-            {search && <button className="icon-btn xs" onClick={() => setSearch('')}><X size={13} /></button>}
+            {search && <button title="Clear search" className="icon-btn xs" onClick={() => setSearch('')}><X size={13} /></button>}
           </div>
           <select className="select u-w-auto u-min-w-150 u-p-6-28-6-9" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
             <option value="all">All providers</option>
@@ -347,7 +358,7 @@ export function RadarPage() {
         {errors.length > 0 && (
           <div className="stack sm u-mb-12">
             {errors.map((e, i) => (
-              <div key={i} className="notice warn"><AlertTriangle size={14} /><span className="grow">{e}</span><button className="icon-btn xs" onClick={() => setErrors((cur) => cur.filter((_, xi) => xi !== i))}><X size={13} /></button></div>
+              <div key={i} className="notice warn"><AlertTriangle size={14} /><span className="grow">{e}</span><button title="Close" className="icon-btn xs" onClick={() => setErrors((cur) => cur.filter((_, xi) => xi !== i))}><X size={13} /></button></div>
             ))}
           </div>
         )}

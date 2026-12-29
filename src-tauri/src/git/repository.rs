@@ -1267,6 +1267,7 @@ pub fn get_repo_snapshot(
         hooks_path_out.trim().to_string()
     };
     let is_empty = head["type"] == "unborn" && branches.is_empty() && files.is_empty();
+    let last_modified_at = latest_modified_ms(&path, &files).unwrap_or(0);
     let detached_head = if head["type"] == "detached" {
         head["sha"].as_str().map(|s| json!(s))
     } else {
@@ -1293,6 +1294,7 @@ pub fn get_repo_snapshot(
         "isEmpty": is_empty,
         "ahead": ahead,
         "behind": behind,
+        "lastModifiedAt": last_modified_at,
         "updatedAt": now_ms(),
         "_run_opts": null
     });
@@ -1324,6 +1326,34 @@ fn summary_file_counts(files: &[Value]) -> (i64, i64, i64, i64) {
     (staged, unstaged, untracked, conflicted)
 }
 
+/// Newest modification time among the changed files in the working tree.
+/// Used by the repository listing to keep recently modified repositories at the
+/// top of their status group without needing an extra Git command.
+fn latest_modified_ms(repo_path: &str, files: &[Value]) -> Option<i64> {
+    let mut latest: Option<i64> = None;
+    for f in files {
+        let Some(rel) = f["path"].as_str() else {
+            continue;
+        };
+        if rel.is_empty() {
+            continue;
+        }
+        let abs = Path::new(repo_path).join(rel);
+        let Ok(meta) = fs::metadata(&abs) else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) else {
+            continue;
+        };
+        let ms = dur.as_millis() as i64;
+        latest = Some(latest.map_or(ms, |cur| cur.max(ms)));
+    }
+    latest
+}
+
 fn summary_json(
     path: &str,
     head: &Value,
@@ -1331,6 +1361,7 @@ fn summary_json(
     remotes: &[Value],
     operation: &Value,
     upstream_gone: bool,
+    last_modified_at: Option<i64>,
 ) -> Value {
     let head_type = head["type"].as_str().unwrap_or("unborn");
     let branch = head["branch"].as_str().unwrap_or("");
@@ -1361,7 +1392,8 @@ fn summary_json(
         "operationKind": op_kind,
         "hasRemote": !remotes.is_empty(),
         "remoteUrl": remote_url,
-        "headType": head_type
+        "headType": head_type,
+        "lastModifiedAt": last_modified_at.unwrap_or(0)
     })
 }
 
@@ -1383,6 +1415,10 @@ fn summary_from_snapshot(snap: &Value) -> Value {
         })
         .and_then(|b| b["isGone"].as_bool())
         .unwrap_or(false);
+    let last_modified_at = snap["lastModifiedAt"]
+        .as_i64()
+        .filter(|v| *v > 0)
+        .or_else(|| latest_modified_ms(snap["path"].as_str().unwrap_or(""), files));
     summary_json(
         snap["path"].as_str().unwrap_or(""),
         &snap["head"],
@@ -1390,6 +1426,7 @@ fn summary_from_snapshot(snap: &Value) -> Value {
         remotes,
         &snap["operation"],
         upstream_gone,
+        last_modified_at,
     )
 }
 
@@ -1440,6 +1477,7 @@ pub fn get_repo_summary(
     } else {
         false
     };
+    let last_modified_at = latest_modified_ms(&validated.path, &files);
     let summary = summary_json(
         &validated.path,
         &head,
@@ -1447,6 +1485,7 @@ pub fn get_repo_summary(
         &remotes,
         &operation,
         upstream_gone,
+        last_modified_at,
     );
     Ok((validated, summary))
 }

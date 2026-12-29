@@ -392,6 +392,11 @@ impl GitEngine {
         {
             fields.insert("remoteUrl".into(), json!(url));
         }
+        if let Some(ms) = snap["lastModifiedAt"].as_i64() {
+            // Store 0 explicitly for clean repositories so stale modification times do not
+            // keep influencing repository-list ordering after the working tree is cleaned.
+            fields.insert("lastModifiedAt".into(), json!(ms));
+        }
         fields.insert("missing".into(), json!(false));
         let st = self.store.lock().unwrap();
         let _ = st.touch_known_repo(path, &Value::Object(fields));

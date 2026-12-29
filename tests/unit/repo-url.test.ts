@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownRepoWebLink, remoteToWebUrl, repoHostProvider, repoWebLink, repoWebLinkFromRemotes } from '../../src/shared/repoUrl';
+import { knownRepoWebLink, remoteToWebUrl, repoHostProvider, repoWebLink, repoWebLinkFromRemotes, setSshHostAliases } from '../../src/shared/repoUrl';
 
 describe('repoWebLink', () => {
   it('converts HTTPS GitHub, GitLab and Bitbucket clone URLs to repository pages', () => {
@@ -31,6 +31,40 @@ describe('repoWebLink', () => {
       provider: null,
       label: 'Open on git.company.example',
     });
+  });
+
+  it('maps single-label SSH host aliases for multiple accounts to the real public host', () => {
+    expect(remoteToWebUrl('git@github-personal:owner/repo.git')).toBe('https://github.com/owner/repo');
+    expect(remoteToWebUrl('git@github-work:owner/repo.git')).toBe('https://github.com/owner/repo');
+    expect(remoteToWebUrl('git@gitlab-work:group/sub/repo.git')).toBe('https://gitlab.com/group/sub/repo');
+    expect(remoteToWebUrl('git@bitbucket-personal:workspace/repo.git')).toBe('https://bitbucket.org/workspace/repo');
+    expect(remoteToWebUrl('ssh://git@github-personal/owner/repo.git')).toBe('https://github.com/owner/repo');
+    expect(remoteToWebUrl('github-personal:owner/repo.git')).toBe('https://github.com/owner/repo');
+    expect(repoWebLink('git@github-work:owner/repo.git')).toMatchObject({
+      url: 'https://github.com/owner/repo',
+      host: 'github.com',
+      provider: 'GitHub',
+      label: 'Open on GitHub',
+    });
+    // Real self-hosted hosts with dots are never rewritten.
+    expect(remoteToWebUrl('git@github.example.com:owner/repo.git')).toBe('https://github.example.com/owner/repo');
+    expect(remoteToWebUrl('git@gitlab.internal:team/repo.git')).toBe('https://gitlab.internal/team/repo');
+  });
+
+  it('resolves arbitrary custom OpenSSH aliases from the user config map', () => {
+    setSshHostAliases({ 'my-work': 'github.com', 'client-git': 'gitlab.example.com' });
+    try {
+      expect(remoteToWebUrl('git@my-work:owner/repo.git')).toBe('https://github.com/owner/repo');
+      expect(remoteToWebUrl('ssh://git@client-git/team/project.git')).toBe('https://gitlab.example.com/team/project');
+      expect(repoWebLink('git@my-work:owner/repo.git')).toMatchObject({
+        url: 'https://github.com/owner/repo',
+        host: 'github.com',
+        provider: 'GitHub',
+        label: 'Open on GitHub',
+      });
+    } finally {
+      setSshHostAliases({});
+    }
   });
 
   it('converts ssh://, git:// and custom HTTP ports', () => {

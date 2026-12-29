@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  Activity, Archive, ArrowDownToLine, ArrowUpToLine, Boxes, Check, CircleDot, Cloud, Command, Download, ExternalLink, FileCode2, FileDiff, FilePlus2,
+  Activity, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Boxes, Check, CircleDot, Cloud, Command, Download, ExternalLink, FileCode2, FileDiff, FilePlus2,
   FolderGit2, FolderOpen, FolderSearch, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Heart, Info, Layers, ListTree, Logs, Plus, RefreshCw,
   Radar, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Users, X, Zap,
 } from 'lucide-react';
@@ -89,6 +89,8 @@ export const COMMANDS: CommandDef[] = [
   { id: 'app.zoomReset', title: 'Reset Zoom to 100%', category: 'View', icon: <Search size={15} />, run: () => useApp.getState().setZoom(100) },
 
   // Navigation
+  { id: 'nav.back', title: 'Go Back', category: 'Navigate', keywords: 'back previous history return', icon: <ArrowLeft size={15} />, run: () => useApp.getState().goBack() },
+  { id: 'nav.forward', title: 'Go Forward', category: 'Navigate', keywords: 'forward next history', icon: <ArrowRight size={15} />, run: () => useApp.getState().goForward() },
   { id: 'view.radar', title: 'Open Radar', category: 'Navigate', icon: <Radar size={15} />, run: () => useApp.getState().newTab('radar') },
   { id: 'view.repoManagement', title: 'Open Repository Management', category: 'Navigate', keywords: 'repo groups repos repositories', icon: <FolderGit2 size={15} />, run: () => useApp.getState().newTab('repo-management') },
   { id: 'view.repoGroups', title: 'Open Repo Groups', category: 'Navigate', keywords: 'repo groups manage repositories', icon: <Layers size={15} />, run: () => useApp.getState().newTab('repo-groups') },
@@ -225,4 +227,3 @@ export async function runCommand(cmd: CommandDef): Promise<void> {
     s.toast('error', `${cmd.title} failed`, (err as { message?: string }).message ?? String(err));
   }
 }
-

@@ -398,9 +398,9 @@ export function DiffView({ repoPath, tabId, view }: { repoPath: string; snap: Re
               placeholder="Find in diff"
             />
             <span className="dim u-fs-11">{query ? (matches.length ? `${(matchIdx % matches.length) + 1}/${matches.length}` : '0') : ''}</span>
-            <button className="icon-btn xs" onClick={() => setMatchIdx((i) => (matches.length ? (i - 1 + matches.length) % matches.length : 0))}><ChevronLeft size={13} /></button>
-            <button className="icon-btn xs" onClick={() => setMatchIdx((i) => (matches.length ? (i + 1) % matches.length : 0))}><ChevronRight size={13} /></button>
-            <button className="icon-btn xs" onClick={() => { setShowSearch(false); setQuery(''); }}><X size={13} /></button>
+            <button title="Previous match" className="icon-btn xs" onClick={() => setMatchIdx((i) => (matches.length ? (i - 1 + matches.length) % matches.length : 0))}><ChevronLeft size={13} /></button>
+            <button title="Next match" className="icon-btn xs" onClick={() => setMatchIdx((i) => (matches.length ? (i + 1) % matches.length : 0))}><ChevronRight size={13} /></button>
+            <button title="Clear search and close" className="icon-btn xs" onClick={() => { setShowSearch(false); setQuery(''); }}><X size={13} /></button>
           </div>
         )}
       </div>

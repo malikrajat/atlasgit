@@ -18,6 +18,7 @@ export interface RendererApi {
     clipboardRead(): Promise<string>;
     generateSshKey(opts: { path: string; comment?: string; passphrase?: string; overwrite?: boolean }): Promise<{ privatePath: string; publicPath: string; publicKey: string; output: string }>;
     readPublicKey(path: string): Promise<string>;
+    getSshHostAliases(): Promise<Record<string, string>>;
     generateGpgKey(opts: { name: string; email: string; passphrase?: string; program?: string }): Promise<{ keyId: string; fingerprint: string; output: string }>;
     getLogs(limit?: number): Promise<LogEntry[]>;
     clearLogs(): Promise<void>;

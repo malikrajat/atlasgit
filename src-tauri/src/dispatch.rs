@@ -510,8 +510,12 @@ pub fn handle_call(state: &AppState, payload: Value) -> Result<Value, String> {
                     "logsDir": state.logs_dir,
                     "providersConfigured": state.providers.configured_summary(),
                     "aiConfigured": ai_configured,
-                    "teamConnected": state.team.has_session()
+                    "teamConnected": state.team.has_session(),
+                    "sshHostAliases": crate::services::ssh_alias::read_ssh_config_aliases()
                 }))
+            }
+            "sshHostAliases" => {
+                Ok(json!(crate::services::ssh_alias::read_ssh_config_aliases()))
             }
             "selectFolder" => {
                 let picked = dialog_base(&args).pick_folder();

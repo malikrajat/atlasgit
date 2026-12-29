@@ -215,45 +215,377 @@ export async function redoActive(): Promise<void> {
 
 // ---------- Branches ----------
 
+type DirtyStrategy = 'bring' | 'leave' | 'discard';
+interface BranchWipEntry { marker: string; sha: string; at: number }
+
+function branchWipKey(repoPath: string): string {
+  return `atlasgit.branchWip.${repoPath.replace(/\\/g, '/').toLowerCase()}`;
+}
+
+function readBranchWip(repoPath: string): Record<string, BranchWipEntry> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(branchWipKey(repoPath));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, BranchWipEntry> : {};
+  } catch { return {}; }
+}
+
+function writeBranchWip(repoPath: string, map: Record<string, BranchWipEntry>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(branchWipKey(repoPath), JSON.stringify(map));
+  } catch { /* storage may be unavailable; stash still exists in Git */ }
+}
+
+function saveBranchWip(repoPath: string, branch: string, entry: BranchWipEntry): void {
+  const map = readBranchWip(repoPath);
+  map[branch] = entry;
+  writeBranchWip(repoPath, map);
+}
+
+function clearBranchWip(repoPath: string, branch: string): void {
+  const map = readBranchWip(repoPath);
+  if (!(branch in map)) return;
+  delete map[branch];
+  writeBranchWip(repoPath, map);
+}
+
+async function stashForBranch(repoPath: string, marker: string): Promise<{ sha: string; index: number }> {
+  const s = useApp.getState();
+  const snap = await s.git(repoPath, 'stashPush', { message: marker, includeUntracked: true }, { silent: true });
+  const stash = snap.stashes.find((st) => (st.message || '').includes(marker)) ?? snap.stashes[0];
+  if (!stash) throw new Error('Could not save your uncommitted changes to a stash.');
+  return { sha: stash.sha, index: stash.index };
+}
+
+async function restoreStashByIndex(repoPath: string, index: number): Promise<void> {
+  const s = useApp.getState();
+  try {
+    await s.git(repoPath, 'stashApply', { index, pop: true }, { silent: true });
+  } catch { /* best-effort recovery; stash remains in the list */ }
+}
+
+async function restoreLeftChanges(repoPath: string, branch: string, snapshot: RepoSnapshot): Promise<RepoSnapshot | null> {
+  const s = useApp.getState();
+  const map = readBranchWip(repoPath);
+  const entry = map[branch];
+  if (!entry) return null;
+  const idx = snapshot.stashes.findIndex((st) => st.sha === entry.sha || (st.message || '').includes(entry.marker));
+  if (idx < 0) { clearBranchWip(repoPath, branch); return null; }
+  try {
+    const after = await s.git(repoPath, 'stashApply', { index: idx, pop: true }, { silent: true });
+    clearBranchWip(repoPath, branch);
+    if (after.files.some((f) => f.conflicted)) {
+      s.toast('warning', `Restored changes left on ${branch} with conflicts`, 'Resolve the conflicted files in the Merge Tool. The stash was kept until it applies cleanly.');
+    } else {
+      s.toast('success', `Restored changes left on ${branch}`, 'Your uncommitted changes are back on this branch.');
+    }
+    return after;
+  } catch (err) {
+    const e = errText(err);
+    s.showError({
+      title: `Could not restore changes left on ${branch}`,
+      summary: e.message,
+      hint: 'Your changes are still saved in the stash list. Apply or pop that stash manually from the left panel after resolving any overlap.',
+      details: e.detail,
+    });
+    return null;
+  }
+}
+
+const DIRTY_CHECKOUT_ERROR = /would be overwritten|local changes|uncommitted|untracked working tree|overwrite|please commit|please stash|Your local changes/i;
+
+async function askDirtyStrategy(repoPath: string, count: number, currentBranch: string, targetLabel: string, action: 'switch' | 'create'): Promise<DirtyStrategy | null> {
+  const s = useApp.getState();
+  void repoPath;
+  const changes = `${count} uncommitted change${count === 1 ? '' : 's'}`;
+  const verb = action === 'create' ? `create and switch to ${targetLabel}` : `switch to ${targetLabel}`;
+  const result = await s.choiceDialog({
+    title: `You have ${changes}`,
+    message: `You are about to ${verb} from ${currentBranch}. Choose what should happen to your edits — AtlasGit handles the stash, switch and restore automatically.`,
+    size: 'md',
+    options: [
+      {
+        key: 'bring', icon: 'bring', tone: 'primary', recommended: true,
+        label: `Bring changes to ${targetLabel}`,
+        description: 'Carry your edits onto the new branch automatically. If Git cannot apply them directly, they are stashed and re-applied for you.',
+      },
+      {
+        key: 'leave', icon: 'leave',
+        label: `Leave changes on ${currentBranch}`,
+        description: `Keep ${currentBranch} clean by saving your edits in a linked stash. They are restored automatically the next time you switch back.`,
+      },
+      {
+        key: 'discard', icon: 'discard', tone: 'danger',
+        label: 'Discard all changes',
+        description: `Permanently throw away all ${changes}, including untracked files. This cannot be undone.`,
+      },
+    ],
+    cancelLabel: 'Cancel',
+  });
+  return (result as DirtyStrategy | null) ?? null;
+}
+
+async function performCheckout(repoPath: string, target: string, createFromRemote: boolean, strategy: DirtyStrategy | null, currentBranch: string, fileCount: number): Promise<{ snap: RepoSnapshot; leftOn?: string }> {
+  const s = useApp.getState();
+  const doSwitch = async (): Promise<RepoSnapshot> => s.git(repoPath, 'checkout', { target, createFromRemote, force: false }, { silent: true });
+  if (strategy === 'discard') {
+    try {
+      // Try switching first so an invalid/missing target never destroys the user's changes.
+      await doSwitch();
+      return { snap: await s.git(repoPath, 'discardAll', undefined, { silent: true }) };
+    } catch (err) {
+      const e = errText(err);
+      if (!DIRTY_CHECKOUT_ERROR.test(`${e.message}\n${e.detail ?? ''}`)) throw err;
+      await s.git(repoPath, 'discardAll', undefined, { silent: true });
+      return { snap: await doSwitch() };
+    }
+  }
+  if (strategy === 'leave') {
+    const marker = `atlasgit-left:${currentBranch}:${Date.now()}`;
+    const stash = await stashForBranch(repoPath, marker);
+    saveBranchWip(repoPath, currentBranch, { marker, sha: stash.sha, at: Date.now() });
+    try {
+      const snap = await doSwitch();
+      return { snap, leftOn: currentBranch };
+    } catch (err) {
+      await restoreStashByIndex(repoPath, stash.index);
+      clearBranchWip(repoPath, currentBranch);
+      throw err;
+    }
+  }
+  if (strategy === 'bring') {
+    try {
+      const snap = await doSwitch();
+      return { snap };
+    } catch (err) {
+      const e = errText(err);
+      if (!DIRTY_CHECKOUT_ERROR.test(`${e.message}\n${e.detail ?? ''}`)) throw err;
+      const marker = `atlasgit-bring:${target}:${Date.now()}`;
+      const stash = await stashForBranch(repoPath, marker);
+      let snap: RepoSnapshot;
+      try {
+        snap = await doSwitch();
+      } catch (switchErr) {
+        await restoreStashByIndex(repoPath, stash.index);
+        throw switchErr;
+      }
+      const idx = snap.stashes.findIndex((st) => st.sha === stash.sha || (st.message || '').includes(marker));
+      if (idx >= 0) {
+        try {
+          const after = await s.git(repoPath, 'stashApply', { index: idx, pop: true }, { silent: true });
+          if (after.files.some((f) => f.conflicted)) {
+            s.toast('warning', 'Switched branch — some changes need a decision', 'Your changes were re-applied on the new branch with conflicts. Resolve them in the Merge Tool.');
+          }
+          return { snap: after };
+        } catch (popErr) {
+          const e2 = errText(popErr);
+          s.showError({
+            title: `Switched to ${target}, but your changes could not be re-applied`,
+            summary: e2.message,
+            hint: 'Nothing is lost: your edits are saved in the stash list. Apply that stash manually after resolving any overlapping files.',
+            details: e2.detail,
+          });
+        }
+      }
+      return { snap };
+    }
+  }
+  void fileCount;
+  return { snap: await doSwitch() };
+}
+
+async function performCreateBranch(repoPath: string, name: string, startPoint: string | undefined, checkout: boolean, strategy: DirtyStrategy | null, currentBranch: string): Promise<{ snap?: RepoSnapshot; leftOn?: string }> {
+  const s = useApp.getState();
+  const doCreate = async (): Promise<RepoSnapshot> => s.git(repoPath, 'createBranch', { name, startPoint, checkout }, { silent: true });
+  if (!checkout) return { snap: await doCreate() };
+  if (strategy === 'discard') {
+    try {
+      // Validate/create the branch first; discard only once the branch operation can succeed.
+      await doCreate();
+      return { snap: await s.git(repoPath, 'discardAll', undefined, { silent: true }) };
+    } catch (err) {
+      const e = errText(err);
+      if (!DIRTY_CHECKOUT_ERROR.test(`${e.message}\n${e.detail ?? ''}`)) throw err;
+      await s.git(repoPath, 'discardAll', undefined, { silent: true });
+      return { snap: await doCreate() };
+    }
+  }
+  if (strategy === 'leave') {
+    const marker = `atlasgit-left:${currentBranch}:${Date.now()}`;
+    const stash = await stashForBranch(repoPath, marker);
+    saveBranchWip(repoPath, currentBranch, { marker, sha: stash.sha, at: Date.now() });
+    try {
+      const snap = await doCreate();
+      return { snap, leftOn: currentBranch };
+    } catch (err) {
+      await restoreStashByIndex(repoPath, stash.index);
+      clearBranchWip(repoPath, currentBranch);
+      throw err;
+    }
+  }
+  if (strategy === 'bring') {
+    try {
+      return { snap: await doCreate() };
+    } catch (err) {
+      const e = errText(err);
+      if (!DIRTY_CHECKOUT_ERROR.test(`${e.message}\n${e.detail ?? ''}`)) throw err;
+      const marker = `atlasgit-bring:${name}:${Date.now()}`;
+      const stash = await stashForBranch(repoPath, marker);
+      let snap: RepoSnapshot;
+      try {
+        snap = await doCreate();
+      } catch (createErr) {
+        await restoreStashByIndex(repoPath, stash.index);
+        throw createErr;
+      }
+      const idx = snap.stashes.findIndex((st) => st.sha === stash.sha || (st.message || '').includes(marker));
+      if (idx >= 0) {
+        try {
+          const after = await s.git(repoPath, 'stashApply', { index: idx, pop: true }, { silent: true });
+          if (after.files.some((f) => f.conflicted)) {
+            s.toast('warning', 'Branch created — some changes need a decision', 'Your changes were re-applied on the new branch with conflicts. Resolve them in the Merge Tool.');
+          }
+          return { snap: after };
+        } catch (popErr) {
+          const e2 = errText(popErr);
+          s.showError({
+            title: `Created ${name}, but your changes could not be re-applied`,
+            summary: e2.message,
+            hint: 'Nothing is lost: your edits are saved in the stash list. Apply that stash manually if you still need those edits.',
+            details: e2.detail,
+          });
+        }
+      }
+      return { snap };
+    }
+  }
+  return { snap: await doCreate() };
+}
+
+/**
+ * Switches (or creates a tracking branch for a remote branch) with the dirty-tree
+ * options dialog and automatic stash/switch/restore. Works for open or background repos.
+ */
+export async function checkoutBranchInRepoAction(
+  repoPath: string,
+  target: string,
+  createFromRemote = false,
+): Promise<{ snap: RepoSnapshot; leftOn?: string; count: number } | null> {
+  const s = useApp.getState();
+  let snap = s.repoStates[repoPath];
+  if (!snap) {
+    try {
+      snap = await window.atlas.git.invoke(repoPath, 'getState', undefined);
+    } catch (err) {
+      const e = errText(err);
+      s.toast('error', `Could not inspect repository before switching to ${target}`, e.message + (e.detail ? `\n${e.detail}` : ''));
+      return null;
+    }
+  }
+  const fileCount = snap?.files.length ?? 0;
+  const current = snap?.head.branch ?? 'HEAD';
+  let strategy: DirtyStrategy | null = null;
+  if (fileCount > 0) {
+    strategy = await askDirtyStrategy(repoPath, fileCount, current, target, 'switch');
+    if (!strategy) return null;
+  }
+  try {
+    const { snap: after, leftOn } = await performCheckout(repoPath, target, createFromRemote, strategy, current, fileCount);
+    let finalSnap = after;
+    if (strategy !== 'bring') {
+      const restored = await restoreLeftChanges(repoPath, after.head.branch ?? target, after);
+      if (restored) finalSnap = restored;
+    }
+    return { snap: finalSnap, leftOn, count: fileCount };
+  } catch (err) {
+    const e = errText(err);
+    s.toast('error', `Could not switch to ${target}`, e.message + (e.detail ? `\n${e.detail}` : ''));
+    return null;
+  }
+}
+
 export async function checkoutBranchAction(target: string, createFromRemote = false): Promise<void> {
   const a = requireRepo();
   if (!a) return;
   const s = useApp.getState();
-  const doCheckout = async (force = false): Promise<void> => {
-    try {
-      await s.git(a.repoPath, 'checkout', { target, createFromRemote, force });
-      s.toast('success', 'Checked out', target);
-    } catch { /* toast shown */ }
-  };
-  if (a.snap.files.length > 0) {
-    const ok = await s.confirmDialog({
-      title: `Checkout ${target} with uncommitted changes?`, message: `You have ${a.snap.files.length} uncommitted change(s). Git will refuse the checkout if those files differ between branches.`,
-      details: ['Commit or stash your changes first if the checkout is blocked.'], confirmLabel: 'Try checkout',
-      onConfirm: async () => { await doCheckout(); },
-    });
-    void ok;
+  const result = await checkoutBranchInRepoAction(a.repoPath, target, createFromRemote);
+  if (!result) return;
+  if (result.leftOn) {
+    s.toast('success', `Switched to ${target}`, `Your ${result.count} uncommitted change${result.count === 1 ? '' : 's'} stay safely saved on ${result.leftOn} and will return when you switch back.`);
   } else {
-    await doCheckout();
+    s.toast('success', 'Checked out', target);
   }
-  void createFromRemote;
+}
+
+/**
+ * Creates a branch (optionally checking it out) with the same dirty-workflow
+ * choice used by branch switching. Works for both open and background repos.
+ * Returns null when the user cancels or the operation fails (failure is shown
+ * in the error pop-up).
+ */
+export async function createBranchInRepoAction(
+  repoPath: string,
+  name: string,
+  startPoint?: string,
+  checkout = true,
+): Promise<{ snap?: RepoSnapshot; leftOn?: string } | null> {
+  const s = useApp.getState();
+  let snap = s.repoStates[repoPath];
+  if (!snap) {
+    try {
+      snap = await window.atlas.git.invoke(repoPath, 'getState', undefined);
+    } catch (err) {
+      const e = errText(err);
+      s.toast('error', `Could not inspect repository before creating ${name}`, e.message + (e.detail ? `\n${e.detail}` : ''));
+      return null;
+    }
+  }
+  const current = snap?.head.branch ?? 'HEAD';
+  let strategy: DirtyStrategy | null = null;
+  if (checkout && snap && snap.files.length > 0) {
+    strategy = await askDirtyStrategy(repoPath, snap.files.length, current, name, 'create');
+    if (!strategy) return null;
+  }
+  try {
+    const result = await performCreateBranch(repoPath, name, startPoint, checkout, strategy, current);
+    if (checkout && result.snap && strategy !== 'bring') {
+      const restored = await restoreLeftChanges(repoPath, result.snap.head.branch ?? name, result.snap);
+      if (restored) return { ...result, snap: restored };
+    }
+    return result;
+  } catch (err) {
+    const e = errText(err);
+    s.toast('error', `Could not create branch ${name}`, e.message + (e.detail ? `\n${e.detail}` : ''));
+    return null;
+  }
 }
 
 export async function createBranchAction(startPoint?: string, presetName = '', suggestCheckout = true): Promise<void> {
   const a = requireRepo();
   if (!a) return;
   const s = useApp.getState();
-  await s.openForm({
+  const values = await s.openForm<{ name: string; checkout: boolean }>({
     title: 'Create Branch', submitLabel: 'Create Branch', size: 'sm',
     description: startPoint ? `Create a branch starting at ${shortSha(startPoint)}.` : 'Create a branch at the current HEAD.',
     fields: [
       { name: 'name', label: 'Branch name', placeholder: 'feature/my-change', required: true, value: presetName },
       { name: 'checkout', label: 'Check out after creating', type: 'checkbox', value: suggestCheckout },
     ],
-    onSubmit: async (v) => {
-      await s.git(a.repoPath, 'createBranch', { name: String(v.name), startPoint, checkout: Boolean(v.checkout) });
-      s.toast('success', 'Branch created', String(v.name));
-    },
+    onSubmit: async () => { /* run below after the form closes so the dirty-work dialog can open */ },
   }).catch(() => null);
+  if (!values) return;
+  const name = String(values.name).trim();
+  const checkout = Boolean(values.checkout);
+  const result = await createBranchInRepoAction(a.repoPath, name, startPoint, checkout);
+  if (!result) return;
+  if (result.leftOn) {
+    s.toast('success', `Branch created: ${name}`, `Your uncommitted changes stay safely saved on ${result.leftOn} and will return when you switch back.`);
+  } else {
+    s.toast('success', 'Branch created', checkout ? `Checked out ${name}` : name);
+  }
 }
 
 export async function renameBranchAction(oldName: string): Promise<void> {
@@ -1316,12 +1648,16 @@ export async function planCopilotCommand(request: string): Promise<CopilotComman
 async function runPlanStep(repoPath: string, step: CopilotCommandStep): Promise<void> {
   const s = useApp.getState();
   switch (step.action) {
-    case 'create-branch':
-      await s.git(repoPath, 'createBranch', { name: step.name ?? '', checkout: step.checkout !== false }, { silent: true });
+    case 'create-branch': {
+      const res = await createBranchInRepoAction(repoPath, step.name ?? '', undefined, step.checkout !== false);
+      if (!res) throw new Error('Branch creation was cancelled or failed.');
       break;
-    case 'checkout-branch':
-      await s.git(repoPath, 'checkout', { target: step.name ?? '', createFromRemote: Boolean(step.fromRemote) }, { silent: true });
+    }
+    case 'checkout-branch': {
+      const res = await checkoutBranchInRepoAction(repoPath, step.name ?? '', Boolean(step.fromRemote));
+      if (!res) throw new Error('Branch switch was cancelled or failed.');
       break;
+    }
     case 'stage-files':
       await s.git(repoPath, 'stage', { paths: step.paths ?? [] }, { silent: true });
       break;

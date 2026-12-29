@@ -23,6 +23,57 @@ export interface RepoRemoteLike {
 
 const ALLOWED_SCHEMES = new Set(['http', 'https', 'ssh', 'git', 'git+ssh', 'ssh+git']);
 
+let sshHostAliases: Record<string, string> = {};
+
+function normalizeAliasMap(aliases: Record<string, string> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [rawAlias, rawHost] of Object.entries(aliases ?? {})) {
+    const alias = String(rawAlias).trim().toLowerCase().replace(/\.$/, '');
+    const host = String(rawHost ?? '').trim().toLowerCase().replace(/\.$/, '');
+    if (alias && host) out[alias] = host;
+  }
+  return out;
+}
+
+/** Installs the alias -> HostName map read from the user's OpenSSH config. */
+export function setSshHostAliases(aliases: Record<string, string> | null | undefined): void {
+  sshHostAliases = normalizeAliasMap(aliases);
+}
+
+export function getSshHostAliases(): Record<string, string> {
+  return { ...sshHostAliases };
+}
+
+/**
+ * Resolves SSH config host aliases to their real public hostnames.
+ *
+ * Exact aliases from the user's OpenSSH config (`Host my-work` +
+ * `HostName github.com`) are preferred. If no config mapping is available,
+ * common provider-style single-label aliases such as `github-personal`,
+ * `github-work`, `gitlab-work` and `bitbucket-personal` are mapped by their
+ * provider prefix. Real hostnames containing a dot (including self-hosted
+ * GitHub/GitLab Enterprise hosts) are left untouched.
+ */
+export function resolveRemoteHostAlias(host: string, aliases: Record<string, string> = sshHostAliases): string {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (!h) return h;
+  const normalized = aliases === sshHostAliases ? sshHostAliases : normalizeAliasMap(aliases);
+  let cur = h;
+  const seen = new Set<string>();
+  for (let i = 0; i < 5; i += 1) {
+    if (seen.has(cur)) break;
+    seen.add(cur);
+    const mapped = normalized[cur];
+    if (!mapped || mapped === cur) break;
+    cur = mapped;
+  }
+  if (cur.includes('.')) return cur;
+  if (/^(?:github|gh)(?:[-_][a-z0-9._-]+)?$/.test(cur)) return 'github.com';
+  if (/^(?:gitlab|gl)(?:[-_][a-z0-9._-]+)?$/.test(cur)) return 'gitlab.com';
+  if (/^(?:bitbucket|bb)(?:[-_][a-z0-9._-]+)?$/.test(cur)) return 'bitbucket.org';
+  return cur;
+}
+
 export function repoHostProvider(host: string): string | null {
   const h = host.toLowerCase().replace(/\.$/, '');
   if (h === 'github.com') return 'GitHub';
@@ -74,17 +125,22 @@ function linkFromUrl(input: URL): RepoWebLink | null {
   u.search = '';
   u.hash = '';
   u.pathname = cleanPath;
-  const host = u.hostname.toLowerCase().replace(/\.$/, '');
-  if (!host) return null;
+  const rawHost = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!rawHost) return null;
+  const host = resolveRemoteHostAlias(rawHost);
+  if (host !== rawHost) {
+    try { u.hostname = host; } catch { return null; }
+  }
   return makeLink(u.href, host);
 }
 
 function linkFromParts(protocol: 'http:' | 'https:', host: string, rawPath: string): RepoWebLink | null {
   const cleanPath = cleanRepoPath(rawPath);
   if (!cleanPath) return null;
+  const resolvedHost = resolveRemoteHostAlias(host);
   let u: URL;
   try {
-    u = new URL(`${protocol}//${host}`);
+    u = new URL(`${protocol}//${resolvedHost}`);
   } catch {
     return null;
   }
@@ -148,7 +204,7 @@ export function repoWebLink(remoteUrl?: string | null): RepoWebLink | null {
       return null;
     }
     if (!parsed.hostname) return null;
-    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    const host = resolveRemoteHostAlias(parsed.hostname.toLowerCase().replace(/\.$/, ''));
     if (scheme === 'http' || scheme === 'https') return linkFromUrl(parsed);
     if (host === 'ssh.dev.azure.com' || host === 'vs-ssh.visualstudio.com') {
       const azure = azureSshLink(host, parsed.pathname);
@@ -168,13 +224,14 @@ export function repoWebLink(remoteUrl?: string | null): RepoWebLink | null {
   const hadUser = at >= 0;
   const host = (hadUser ? authority.slice(at + 1) : authority).toLowerCase().replace(/\.$/, '');
   if (!isValidHostname(host)) return null;
+  const resolvedHost = resolveRemoteHostAlias(host);
   // Bare single-label values like `C:folder` or `foo:bar` are local paths/aliases, not web hosts.
-  if (!host.includes('.') && (!hadUser || host.length < 2)) return null;
-  if (host === 'ssh.dev.azure.com' || host === 'vs-ssh.visualstudio.com') {
-    const azure = azureSshLink(host, `/${remotePath}`);
+  if (!resolvedHost.includes('.') && (!hadUser || host.length < 2)) return null;
+  if (resolvedHost === 'ssh.dev.azure.com' || resolvedHost === 'vs-ssh.visualstudio.com') {
+    const azure = azureSshLink(resolvedHost, `/${remotePath}`);
     if (azure) return azure;
   }
-  return linkFromParts('https:', host, `/${remotePath}`);
+  return linkFromParts('https:', resolvedHost, `/${remotePath}`);
 }
 
 export function remoteToWebUrl(remoteUrl?: string | null): string | null {

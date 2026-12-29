@@ -155,6 +155,8 @@ export interface RepoSnapshot {
   isEmpty: boolean;
   ahead: number;
   behind: number;
+  /** Newest working-tree modification time (ms) among changed files, or 0 when clean. */
+  lastModifiedAt?: number;
   updatedAt: number;
 }
 
@@ -773,6 +775,8 @@ export interface KnownRepo {
   alias?: string;
   bookmark: boolean;
   lastOpenedAt: number;
+  /** Newest working-tree modification time (ms) among changed files, or 0 when clean/unknown. */
+  lastModifiedAt?: number;
   workspaceId?: string;
   gitAccountId?: string;
   color?: string;
@@ -894,6 +898,8 @@ export interface AppBootstrap {
   providersConfigured: Record<string, boolean>;
   aiConfigured: boolean;
   teamConnected: boolean;
+  /** Host aliases from the user's OpenSSH config: alias -> real HostName. */
+  sshHostAliases?: Record<string, string>;
 }
 
 // ---------- Providers ----------

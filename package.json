@@ -1,7 +1,7 @@
 {
   "name": "atlasgit",
   "productName": "atlasgit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "AtlasGit - an open, account-free visual Git desktop workbench (Rust/Tauri). Free and open source; sponsor its maintenance at https://github.com/sponsors/malikrajat",
   "author": "atlasgit Contributors",
   "license": "MIT",

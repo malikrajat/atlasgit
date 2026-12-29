@@ -9,6 +9,18 @@ import type { ContextItem } from './components/ContextMenu';
 import { BUILTIN_LOCALES, applyLocaleDictionary, t } from './i18n';
 import { playNotificationSound } from './utils/sound';
 import { APP_CONFIG } from '../shared/config';
+import { setSshHostAliases } from '../shared/repoUrl';
+import { buildErrorReport, gitErrorHint, type ErrorReport } from './utils/errorReport';
+import {
+  cloneNavigationTab,
+  createNavigationHistory,
+  moveNavigation,
+  pushNavigation,
+  replaceNavigationCurrent,
+  type NavigationEntry,
+} from './utils/navigation';
+
+export { gitErrorHint };
 
 export type { TabSelection, TabView };
 
@@ -53,9 +65,32 @@ export interface ConfirmSpec {
   onConfirm: () => Promise<void> | void;
 }
 
+export interface ChoiceOption {
+  key: string;
+  label: string;
+  description?: string;
+  icon?: 'bring' | 'leave' | 'discard' | 'info' | 'warning';
+  tone?: 'default' | 'primary' | 'danger' | 'warning';
+  recommended?: boolean;
+}
+
+export interface ChoiceDialogSpec {
+  title: string;
+  message?: string;
+  details?: string[];
+  options: ChoiceOption[];
+  cancelLabel?: string;
+  size?: 'sm' | 'md' | 'lg';
+}
+
+export interface ErrorDialogState extends ErrorReport {
+  id: string;
+}
+
 export type DialogState =
   | { kind: 'form'; spec: FormDialogSpec; resolve: (v: Record<string, string | number | boolean> | null) => void }
-  | { kind: 'confirm'; spec: ConfirmSpec; resolve: (v: boolean) => void };
+  | { kind: 'confirm'; spec: ConfirmSpec; resolve: (v: boolean) => void }
+  | { kind: 'choice'; spec: ChoiceDialogSpec; resolve: (v: string | null) => void };
 
 export interface CustomModalState {
   name: 'clone' | 'init' | 'rebase' | 'composer' | 'pr-create' | 'pr-manage' | 'issue-create' | 'issue-edit' | 'issue-manage' | 'gitflow' | 'new-agent' | 'info' | 'ai-result' | 'provider-repos' | 'submodule-add' | 'folder-import';
@@ -97,6 +132,8 @@ export interface AppState {
   tabs: TabState[];
   activeTabId: string;
   closedTabs: TabState[];
+  navigationHistory: NavigationEntry[];
+  navigationIndex: number;
   leftWidth: number;
   rightWidth: number;
   leftCollapsed: boolean;
@@ -119,6 +156,7 @@ export interface AppState {
   progress: Record<string, ProgressState>;
   contextMenu: ContextMenuState | null;
   dialog: DialogState | null;
+  errorDialog: ErrorDialogState | null;
   customModal: CustomModalState | null;
   commandPaletteOpen: boolean;
   preferencesOpen: boolean;
@@ -177,6 +215,9 @@ export interface AppState {
   closeTab(id: string): void;
   closeRepoTabs(): void;
   activateTab(id: string): void;
+  navigateTab(id: string, patch?: Partial<TabState>): void;
+  goBack(): void;
+  goForward(): void;
   newTab(kind: TabState['kind'], data?: Partial<TabState>): void;
   syncPinnedTabs(): void;
   reopenClosedTab(): void;
@@ -210,6 +251,9 @@ export interface AppState {
   closeContext(): void;
   openForm<T extends Record<string, string | number | boolean> = Record<string, string | number | boolean>>(spec: FormDialogSpec): Promise<T | null>;
   confirmDialog(spec: ConfirmSpec): Promise<boolean>;
+  choiceDialog(spec: ChoiceDialogSpec): Promise<string | null>;
+  showError(report: ErrorReport): void;
+  closeError(): void;
   finishDialog(result: unknown): void;
   openCustomModal(name: CustomModalState['name'], data?: Record<string, unknown>): void;
   closeCustomModal(): void;
@@ -240,26 +284,6 @@ function sameSnap(a: RepoSnapshot | undefined, b: RepoSnapshot): boolean {
     a.operation.conflicts.length === b.operation.conflicts.length && a.stashes.length === b.stashes.length && a.tags.length === b.tags.length;
 }
 
-/** Turns raw Git errors into a short, actionable next step. The original error text is always preserved. */
-export function gitErrorHint(message: string): string | null {
-  const m = message || '';
-  if (/index\.lock/i.test(m)) return 'Another Git process may still be using this repository. Close it or wait a few seconds, then try again.';
-  if (/not fully merged/i.test(m)) return 'Force delete only if you are sure those commits are no longer needed.';
-  if (/conflict|CONFLICT|unmerged/i.test(m)) return 'Open the Merge Tool from the right panel, resolve and stage each file, then click Continue.';
-  if (/non-fast-forward|rejected|fetch first|diverged/i.test(m)) return 'Pull the remote changes first, or use Force push with lease after reviewing what would be overwritten.';
-  if (/Permission to .+ denied|returned error: 403|forbidden/i.test(m)) return 'The remote rejected the saved credential (403). For a fine-grained GitHub token, enable access to this repository with Contents: Read and write (or use a token with repo scope). If the credential comes from your system credential manager instead of an AtlasGit account, remove the stale stored credential or add the correct account in Preferences ▸ Integrations and select it under Git account.';
-  if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied|401|403/i.test(m)) return 'Check your token/SSH key in Preferences ▸ Integrations / SSH, then try again.';
-  if (/no upstream branch|has no upstream/i.test(m)) return 'Publish the branch with an upstream, or choose an upstream branch first.';
-  if (/not a git repository|does not appear to be a git/i.test(m)) return 'Open the repository folder that contains the .git directory.';
-  if (/author identity unknown|unable to auto-detect email|empty ident name|please tell me who you are/i.test(m)) return 'Set your Git author name and email in Preferences ▸ Profiles (or in your global Git config), then commit again.';
-  if (/could not read (username|password)|terminal prompts disabled/i.test(m)) return 'No Git credential was available. Connect the hosting account in Preferences ▸ Integrations (or sign in with Git Credential Manager), then retry.';
-  if (/nothing to commit|no changes added/i.test(m)) return 'Stage your changes first, or tick Allow empty commit in Commit options.';
-  if (/Git executable not found|GIT_NOT_FOUND/i.test(m)) return 'Set the correct Git executable path in Preferences ▸ General.';
-  if (/hook|pre-commit|pre-push|commit-msg/i.test(m)) return 'Review the hook output above. Fix the reported problem and retry; only skip hooks when you understand the risk.';
-  if (/already exists/i.test(m)) return 'Choose a different name or destination, or remove the existing one first.';
-  return null;
-}
-
 export function errText(err: unknown): { message: string; detail?: string } {
   let message = String(err);
   let baseDetail: string | undefined;
@@ -267,11 +291,11 @@ export function errText(err: unknown): { message: string; detail?: string } {
     const e = err as Record<string, unknown>;
     message = typeof e.message === 'string' ? e.message : String(err);
     const bits: string[] = [];
-    if (typeof e.stderr === 'string' && e.stderr.trim() && !message.includes(e.stderr.trim())) bits.push(e.stderr.trim().split('\n').slice(0, 4).join('\n'));
-    if (typeof e.detail === 'string' && e.detail.trim()) bits.push(e.detail.trim().slice(0, 500));
+    if (typeof e.stderr === 'string' && e.stderr.trim() && !message.includes(e.stderr.trim())) bits.push(e.stderr.trim().split('\n').slice(0, 12).join('\n'));
+    if (typeof e.detail === 'string' && e.detail.trim()) bits.push(e.detail.trim().slice(0, 2000));
     baseDetail = bits.filter(Boolean).join('\n') || undefined;
   }
-  const hint = gitErrorHint(message);
+  const hint = gitErrorHint(`${message}\n${baseDetail ?? ''}`);
   if (!hint) return { message, detail: baseDetail };
   return { message, detail: baseDetail ? `${baseDetail}\nTip: ${hint}` : `Tip: ${hint}` };
 }
@@ -398,6 +422,28 @@ function activeRepoPath(state: Pick<AppState, 'tabs' | 'activeTabId'>): string |
   return tab?.kind === 'repo' ? tab.repoPath ?? null : null;
 }
 
+/** Apply a snapshot from Back/Forward without recording another history step. */
+function navigationTargetPatch(
+  state: AppState,
+  target: TabState,
+  history: NavigationEntry[],
+  index: number,
+): Partial<AppState> {
+  let tabs = state.tabs.some((t) => t.id === target.id)
+    ? state.tabs.map((t) => (t.id === target.id ? cloneNavigationTab(target) : t))
+    : [...state.tabs, cloneNavigationTab(target)];
+  if (!state.tabs.some((t) => t.id === target.id)) {
+    const normalized = withPinnedTabData(tabs, state.prefs);
+    if (normalized.some((t) => t.id === target.id)) tabs = normalized;
+  }
+  return {
+    tabs,
+    activeTabId: target.id,
+    navigationHistory: history,
+    navigationIndex: index,
+  };
+}
+
 function mergeLocales(custom: LocaleInfo[]): LocaleInfo[] {
   const out: LocaleInfo[] = BUILTIN_LOCALES.map((b) => ({ code: b.code, name: b.name, builtin: true }));
   for (const c of custom) {
@@ -425,6 +471,8 @@ export const useApp = create<AppState>((set, get) => ({
   tabs: [],
   activeTabId: '',
   closedTabs: [],
+  navigationHistory: [],
+  navigationIndex: -1,
   leftWidth: 300,
   rightWidth: 430,
   leftCollapsed: false,
@@ -447,6 +495,7 @@ export const useApp = create<AppState>((set, get) => ({
   progress: {},
   contextMenu: null,
   dialog: null,
+  errorDialog: null,
   customModal: null,
   commandPaletteOpen: false,
   preferencesOpen: false,
@@ -485,6 +534,7 @@ export const useApp = create<AppState>((set, get) => ({
   async bootstrap() {
     try {
       const boot = await window.atlas.app.bootstrap();
+      setSshHostAliases(boot.sshHostAliases);
       const layout = boot.layout;
       const prefs = boot.preferences;
       const rememberTabs = prefs.rememberTabs !== false;
@@ -513,6 +563,7 @@ export const useApp = create<AppState>((set, get) => ({
       // AtlasGit was launched with a repository path from the OS.
       const preferredActive = launchTab?.id ?? (prefs.startPageDefault !== false ? 'start' : layout.activeTabId);
       const activeTabId = tabs.some((t) => t.id === preferredActive) ? preferredActive : tabs[0].id;
+      const navigation = createNavigationHistory(tabs.find((t) => t.id === activeTabId));
       const sel: Record<string, TabSelection> = {};
       const views: Record<string, TabView> = {};
       for (const t of tabs) {
@@ -531,7 +582,8 @@ export const useApp = create<AppState>((set, get) => ({
       applyLocaleFor(boot.preferences.language || 'en', locales);
       set({
         bootstrapped: true, prefs: boot.preferences, profiles: boot.profiles, activeProfileId: boot.activeProfileId,
-        knownRepos: boot.repos, workspaces: boot.workspaces, tabs, activeTabId, selections: sel, views,
+        knownRepos: boot.repos, workspaces: boot.workspaces, tabs, activeTabId,
+        navigationHistory: navigation.history, navigationIndex: navigation.index, selections: sel, views,
         leftWidth: layout.leftWidth ?? 300, rightWidth: layout.rightWidth ?? 430, leftCollapsed: Boolean(layout.leftCollapsed),
         rightCollapsed: Boolean(layout.rightCollapsed), zoom: layout.zoom ?? 100, terminalHeight: layout.terminalHeight ?? 230, terminalOpen: Boolean(layout.terminalOpen), bootInfo: boot,
         logs, agentSessions, providers, aiProviders, agentDetections,
@@ -555,6 +607,12 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   toast(kind, title, message, actionLabel, actionId) {
+    if (kind === 'error') {
+      // Errors and rejected Git operations open a readable pop-up instead of a tiny toast.
+      const report = buildErrorReport(title, message);
+      set({ errorDialog: { id: `e${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, ...report } });
+      return;
+    }
     const id = `t${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const prev = get().toasts;
     const maxToasts = APP_CONFIG.limits.maxToasts;
@@ -808,9 +866,17 @@ export const useApp = create<AppState>((set, get) => ({
       }
       if (!views[tabId]) views[tabId] = { kind: 'graph' };
       selections[tabId] = selections[tabId] ?? SELECTION_DEFAULT;
+      const navigation = activeTabId !== state.activeTabId
+        ? pushNavigation(
+          { history: state.navigationHistory, index: state.navigationIndex },
+          state.tabs.find((t) => t.id === state.activeTabId),
+          tabs.find((t) => t.id === activeTabId)!,
+        )
+        : { history: state.navigationHistory, index: state.navigationIndex };
       set({
         ...releasePatch,
         tabs, activeTabId, knownRepos: repos, views, selections,
+        navigationHistory: navigation.history, navigationIndex: navigation.index,
         repoStates: { ...(releasePatch.repoStates ?? state.repoStates), [key]: snap },
         revisions: { ...(releasePatch.revisions ?? state.revisions), [key]: (state.revisions[key] ?? 0) + 1 },
       });
@@ -864,9 +930,17 @@ export const useApp = create<AppState>((set, get) => ({
     const tabs = state.tabs.filter((t) => t.id !== id);
     let activeTabId = state.activeTabId;
     if (state.activeTabId === id) activeTabId = tabs[Math.min(idx, tabs.length - 1)].id;
+    const navigation = state.activeTabId === id
+      ? replaceNavigationCurrent(
+        { history: state.navigationHistory, index: state.navigationIndex },
+        tabs.find((t) => t.id === activeTabId),
+      )
+      : { history: state.navigationHistory, index: state.navigationIndex };
     const patch: Partial<AppState> = {
       tabs,
       activeTabId,
+      navigationHistory: navigation.history,
+      navigationIndex: navigation.index,
       closedTabs: [closed, ...state.closedTabs].slice(0, APP_CONFIG.limits.maxClosedTabs),
       views: withoutKey(state.views, closed.id),
       selections: withoutKey(state.selections, closed.id),
@@ -886,19 +960,77 @@ export const useApp = create<AppState>((set, get) => ({
     const state = get();
     const tabs = withPinnedTabData(state.tabs, state.prefs);
     const activeTabId = tabs.some((t) => t.id === state.activeTabId) ? state.activeTabId : tabs[0].id;
-    set({ tabs, activeTabId });
+    const navigation = activeTabId === state.activeTabId
+      ? { history: state.navigationHistory, index: state.navigationIndex }
+      : replaceNavigationCurrent(
+        { history: state.navigationHistory, index: state.navigationIndex },
+        tabs.find((t) => t.id === activeTabId),
+      );
+    set({
+      tabs,
+      activeTabId,
+      navigationHistory: navigation.history,
+      navigationIndex: navigation.index,
+    });
     get().persistLayout();
   },
   activateTab(id) {
-    const tab = get().tabs.find((t) => t.id === id);
+    get().navigateTab(id);
+  },
+  navigateTab(id, patch) {
+    const state = get();
+    const tab = state.tabs.find((t) => t.id === id);
     if (!tab) return;
-    if (get().activeTabId !== id) {
-      set({ activeTabId: id });
+    const next: TabState = patch ? { ...tab, ...patch, id: tab.id, kind: tab.kind } : tab;
+    if (state.activeTabId !== id || patch) {
+      const navigation = pushNavigation(
+        { history: state.navigationHistory, index: state.navigationIndex },
+        state.tabs.find((t) => t.id === state.activeTabId),
+        next,
+      );
+      set({
+        tabs: state.tabs.map((t) => (t.id === id ? next : t)),
+        activeTabId: id,
+        navigationHistory: navigation.history,
+        navigationIndex: navigation.index,
+      });
       get().persistLayout();
     }
     // Restored repository tabs are loaded on demand instead of all at startup.
-    if (tab.kind === 'repo' && tab.repoPath) {
-      const path = tab.repoPath;
+    if (next.kind === 'repo' && next.repoPath) {
+      const path = next.repoPath;
+      const loaded = Object.keys(get().repoStates).some((k) => sameRepoPath(k, path));
+      if (!loaded) void get().openRepo(path, { activate: false });
+    }
+  },
+  goBack() {
+    const state = get();
+    const moved = moveNavigation(
+      { history: state.navigationHistory, index: state.navigationIndex },
+      state.tabs.find((t) => t.id === state.activeTabId),
+      -1,
+    );
+    if (!moved) return;
+    set(navigationTargetPatch(state, moved.target, moved.history, moved.index));
+    get().persistLayout();
+    if (moved.target.kind === 'repo' && moved.target.repoPath) {
+      const path = moved.target.repoPath;
+      const loaded = Object.keys(get().repoStates).some((k) => sameRepoPath(k, path));
+      if (!loaded) void get().openRepo(path, { activate: false });
+    }
+  },
+  goForward() {
+    const state = get();
+    const moved = moveNavigation(
+      { history: state.navigationHistory, index: state.navigationIndex },
+      state.tabs.find((t) => t.id === state.activeTabId),
+      1,
+    );
+    if (!moved) return;
+    set(navigationTargetPatch(state, moved.target, moved.history, moved.index));
+    get().persistLayout();
+    if (moved.target.kind === 'repo' && moved.target.repoPath) {
+      const path = moved.target.repoPath;
       const loaded = Object.keys(get().repoStates).some((k) => sameRepoPath(k, path));
       if (!loaded) void get().openRepo(path, { activate: false });
     }
@@ -917,7 +1049,18 @@ export const useApp = create<AppState>((set, get) => ({
         return;
       }
       const tabs = withPinnedTabData([{ ...PINNED_START_TAB }, ...state.tabs], state.prefs);
-      set({ tabs, activeTabId: 'start' });
+      const target = tabs.find((t) => t.id === 'start')!;
+      const navigation = pushNavigation(
+        { history: state.navigationHistory, index: state.navigationIndex },
+        state.tabs.find((t) => t.id === state.activeTabId),
+        target,
+      );
+      set({
+        tabs,
+        activeTabId: 'start',
+        navigationHistory: navigation.history,
+        navigationIndex: navigation.index,
+      });
       get().persistLayout();
       return;
     }
@@ -925,8 +1068,7 @@ export const useApp = create<AppState>((set, get) => ({
     // opening duplicates. Any page-specific data (such as a repo-group filter) is applied to it.
     const pinnedExisting = state.tabs.find((t) => t.pinned && t.kind === kind);
     if (pinnedExisting) {
-      get().updateTab(pinnedExisting.id, { data: { ...(data?.data ?? {}) } });
-      get().activateTab(pinnedExisting.id);
+      get().navigateTab(pinnedExisting.id, { data: { ...(data?.data ?? {}) } });
       return;
     }
     if (data) {
@@ -940,7 +1082,18 @@ export const useApp = create<AppState>((set, get) => ({
         ...extra,
       };
       const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
-      set({ tabs, activeTabId: tab.id });
+      const target = tabs.find((t) => t.id === tab.id) ?? tab;
+      const navigation = pushNavigation(
+        { history: state.navigationHistory, index: state.navigationIndex },
+        state.tabs.find((t) => t.id === state.activeTabId),
+        target,
+      );
+      set({
+        tabs,
+        activeTabId: tab.id,
+        navigationHistory: navigation.history,
+        navigationIndex: navigation.index,
+      });
       get().persistLayout();
       return;
     }
@@ -950,7 +1103,18 @@ export const useApp = create<AppState>((set, get) => ({
       title: titles[kind] ?? 'Tab',
     };
     const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
-    set({ tabs, activeTabId: tab.id });
+    const target = tabs.find((t) => t.id === tab.id) ?? tab;
+    const navigation = pushNavigation(
+      { history: state.navigationHistory, index: state.navigationIndex },
+      state.tabs.find((t) => t.id === state.activeTabId),
+      target,
+    );
+    set({
+      tabs,
+      activeTabId: tab.id,
+      navigationHistory: navigation.history,
+      navigationIndex: navigation.index,
+    });
     get().persistLayout();
   },
   reopenClosedTab() {
@@ -962,8 +1126,8 @@ export const useApp = create<AppState>((set, get) => ({
       void get().openRepo(tab.repoPath);
     } else if (!state.tabs.some((t) => t.id === tab.id)) {
       const tabs = withPinnedTabData([...state.tabs, tab], state.prefs);
-      set({ tabs, activeTabId: tab.id, closedTabs: state.closedTabs.filter((t) => t.id !== tab.id) });
-      get().persistLayout();
+      set({ tabs, closedTabs: state.closedTabs.filter((t) => t.id !== tab.id) });
+      get().activateTab(tab.id);
     }
   },
   reorderTabs(fromId, toId) {
@@ -1005,6 +1169,7 @@ export const useApp = create<AppState>((set, get) => ({
     const known = state.knownRepos.map((r) => r.path.toLowerCase() === snap.path.toLowerCase() ? {
       ...r, name: snap.name, currentBranch: snap.head.branch ?? (snap.head.type === 'detached' ? 'detached HEAD' : r.currentBranch), dirty: snap.files.length > 0,
       ahead: snap.ahead, behind: snap.behind, missing: false, remoteUrl: snap.remotes[0]?.fetchUrl ?? r.remoteUrl,
+      lastModifiedAt: snap.lastModifiedAt ?? (snap.files.length > 0 ? r.lastModifiedAt : 0),
       fileCount: snap.files.length, stagedCount, unstagedCount, untrackedCount, conflictedCount,
       upstream: snap.head.upstream ?? '', upstreamGone: Boolean(curBranch?.isGone), operationKind: snap.operation.kind ?? '',
       hasRemote: snap.remotes.length > 0, headType: snap.head.type,
@@ -1230,11 +1395,23 @@ export const useApp = create<AppState>((set, get) => ({
       set({ dialog: { kind: 'confirm', spec, resolve } });
     });
   },
+  choiceDialog(spec) {
+    return new Promise((resolve) => {
+      set({ dialog: { kind: 'choice', spec, resolve } });
+    });
+  },
+  showError(report) {
+    set({ errorDialog: { id: `e${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, ...report } });
+  },
+  closeError() {
+    if (get().errorDialog) set({ errorDialog: null });
+  },
   finishDialog(result) {
     const d = get().dialog;
     if (!d) return;
     set({ dialog: null });
     if (d.kind === 'confirm') d.resolve(Boolean(result));
+    else if (d.kind === 'choice') d.resolve(typeof result === 'string' ? result : null);
     else d.resolve((result as Record<string, string | number | boolean> | null) ?? null);
   },
   openCustomModal(name, data) {

@@ -349,7 +349,7 @@ export function RemoteRepoPage({ tab }: { tab: TabState }) {
           <div className="commit-search u-w-100pct u-h-29">
             <Search size={12} color="var(--text-4)" />
             <input className="u-w-100pct" value={repoSearch} onChange={(e) => setRepoSearch(e.target.value)} placeholder="Filter remote repositories…" />
-            {repoSearch && <button className="icon-btn xs" onClick={() => setRepoSearch('')}><X size={12} /></button>}
+            {repoSearch && <button title="Clear search" className="icon-btn xs" onClick={() => setRepoSearch('')}><X size={12} /></button>}
           </div>
           {isBitbucket && workspaceProjects.length > 0 && (
             <select className="select sm" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} title="Filter repositories by workspace project">
@@ -962,8 +962,8 @@ function ReleasesTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                   <td>{fmtBytes(a.size)}</td>
                   <td>{a.downloadCount}</td>
                   <td><div className="cell-actions">
-                    {a.browserDownloadUrl && <button className="mini-btn" onClick={() => openExternal(a.browserDownloadUrl)}><Download size={12} /></button>}
-                    <button className="mini-btn danger" onClick={() => void deleteAsset(rel, a)}><Trash2 size={12} /></button>
+                    {a.browserDownloadUrl && <button title="Download" className="mini-btn" onClick={() => openExternal(a.browserDownloadUrl)}><Download size={12} /></button>}
+                    <button title="Delete" className="mini-btn danger" onClick={() => void deleteAsset(rel, a)}><Trash2 size={12} /></button>
                   </div></td>
                 </tr>
               ))}</tbody>
@@ -1082,8 +1082,8 @@ function SettingsTab({ id, repo, onSaved }: { id: string; repo: RemoteRepository
       <div className="detail-box">
         <h3>Clone URLs</h3>
         <div className="field-grid">
-          <Field label="HTTPS"><div className="row u-gap-4"><input className="input mono u-fs-11-5" readOnly value={repo.cloneUrl ?? ''} /><button className="mini-btn" onClick={() => void copyClone(repo.cloneUrl)}><Copy size={12} /></button></div></Field>
-          <Field label="SSH"><div className="row u-gap-4"><input className="input mono u-fs-11-5" readOnly value={repo.sshUrl ?? ''} /><button className="mini-btn" onClick={() => void copyClone(repo.sshUrl)}><Copy size={12} /></button></div></Field>
+          <Field label="HTTPS"><div className="row u-gap-4"><input className="input mono u-fs-11-5" readOnly value={repo.cloneUrl ?? ''} /><button title="Copy" className="mini-btn" onClick={() => void copyClone(repo.cloneUrl)}><Copy size={12} /></button></div></Field>
+          <Field label="SSH"><div className="row u-gap-4"><input className="input mono u-fs-11-5" readOnly value={repo.sshUrl ?? ''} /><button title="Copy" className="mini-btn" onClick={() => void copyClone(repo.sshUrl)}><Copy size={12} /></button></div></Field>
         </div>
         <div className="field-hint u-mt-6">Copy these URLs into Clone Repository when you want a working copy. Remote browsing above works without cloning.</div>
       </div>
@@ -1310,7 +1310,7 @@ function ProtectionTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo })
               <span className="badge">{(rs.rules ?? []).length} rules</span>
               <span className="grow" />
               <button className="mini-btn" onClick={() => void openRulesetForm(rs)}><Pencil size={12} /> Edit</button>
-              <button className="mini-btn danger" onClick={() => void deleteRuleset(rs)}><Trash2 size={12} /></button>
+              <button title="Delete" className="mini-btn danger" onClick={() => void deleteRuleset(rs)}><Trash2 size={12} /></button>
             </div>
             {rs.sourceType && <div className="field-hint u-mt-4">Source: {rs.sourceType}{rs.source ? ` · ${rs.source}` : ''}</div>}
           </div>
@@ -1495,7 +1495,7 @@ function AccessTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                 <div className="lrt">{c.login} {c.type && <span className="badge">{c.type}</span>} {c.roleName && <span className="badge blue">{c.roleName}</span>}</div>
                 <div className="lrs">{Object.entries(c.permissions ?? {}).filter(([, v]) => v).map(([k]) => k).join(', ') || 'permissions not listed'}</div>
               </div>
-              {c.htmlUrl && <button className="mini-btn" onClick={() => openExternal(c.htmlUrl)}><ExternalLink size={12} /></button>}
+              {c.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(c.htmlUrl)}><ExternalLink size={12} /></button>}
               <button className="mini-btn danger" title="Remove collaborator" onClick={async () => {
                 await s.confirmDialog({ title: `Remove ${c.login}?`, danger: true, confirmLabel: 'Remove collaborator', message: 'Removes this collaborator from the repository.', onConfirm: async () => {
                   await window.atlas.providers.invoke('removeCollaborator', { id, repoFullName: repo.fullName, username: c.login }); await load(1, false);
@@ -1513,8 +1513,8 @@ function AccessTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
           {teams.map((t) => (
             <div key={`${t.id}:${t.slug}`} className="list-row">
               <div className="lrm"><div className="lrt">{t.name || t.slug} <span className="badge">{t.slug}</span> {t.permission && <span className="badge blue">{t.permission}</span>}</div>{t.description && <div className="lrs">{t.description}</div>}</div>
-              {t.htmlUrl && <button className="mini-btn" onClick={() => openExternal(t.htmlUrl)}><ExternalLink size={12} /></button>}
-              <button className="mini-btn danger" onClick={async () => {
+              {t.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(t.htmlUrl)}><ExternalLink size={12} /></button>}
+              <button title="Delete" className="mini-btn danger" onClick={async () => {
                 await s.confirmDialog({ title: `Remove team ${t.slug}?`, danger: true, confirmLabel: 'Remove team', message: 'Removes this team from the repository.', onConfirm: async () => {
                   await window.atlas.providers.invoke('removeRepositoryTeam', { id, repoFullName: repo.fullName, teamSlug: t.slug }); await load(1, false);
                 } }).catch((err) => { if (err) s.toast('error', 'Remove failed', errMsg(err)); });
@@ -1535,7 +1535,7 @@ function AccessTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                 <div className="lrs mono u-ws-anywhere">{k.key}</div>
                 {k.createdAt && <div className="lrs">Added {relativeTime(k.createdAt)}</div>}
               </div>
-              <button className="mini-btn danger" onClick={async () => {
+              <button title="Delete" className="mini-btn danger" onClick={async () => {
                 await s.confirmDialog({ title: `Remove deploy key ${k.title}?`, danger: true, confirmLabel: 'Remove key', message: 'Revokes this SSH key from the repository.', onConfirm: async () => {
                   await window.atlas.providers.invoke('removeDeployKey', { id, repoFullName: repo.fullName, keyId: k.id }); await load(1, false);
                 } }).catch((err) => { if (err) s.toast('error', 'Remove failed', errMsg(err)); });
@@ -1556,8 +1556,8 @@ function AccessTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                 <span className={`badge ${w.active ? 'green' : 'red'}`}>{w.active ? 'Active' : 'Inactive'}</span>
                 <span className="grow" />
                 <button className="mini-btn" onClick={async () => { try { const r = await window.atlas.providers.invoke('pingWebhook', { id, repoFullName: repo.fullName, hookId: w.id }); s.toast('success', 'Webhook pinged', r.message ?? ''); } catch (err) { s.toast('error', 'Ping failed', errMsg(err)); } }}><Play size={12} /> Ping</button>
-                <button className="mini-btn" onClick={() => void openWebhookForm(w)}><Pencil size={12} /></button>
-                <button className="mini-btn danger" onClick={async () => {
+                <button title="Edit" className="mini-btn" onClick={() => void openWebhookForm(w)}><Pencil size={12} /></button>
+                <button title="Delete" className="mini-btn danger" onClick={async () => {
                   await s.confirmDialog({ title: `Delete webhook ${w.name || w.id}?`, danger: true, confirmLabel: 'Delete webhook', message: 'Deletes the webhook from GitHub.', onConfirm: async () => {
                     await window.atlas.providers.invoke('deleteWebhook', { id, repoFullName: repo.fullName, hookId: w.id }); await load(1, false);
                   } }).catch((err) => { if (err) s.toast('error', 'Delete failed', errMsg(err)); });
@@ -1597,9 +1597,9 @@ function AccessTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
                 <div className="lrt">{env.name} <span className="badge">{(env.protectionRules ?? []).length} protection rules</span></div>
                 {env.createdAt && <div className="lrs">Created {formatDate(env.createdAt, 'YYYY-MM-DD')}</div>}
               </div>
-              {env.htmlUrl && <button className="mini-btn" onClick={() => openExternal(env.htmlUrl)}><ExternalLink size={12} /></button>}
-              <button className="mini-btn" onClick={() => void saveEnvironment(env)}><Pencil size={12} /></button>
-              <button className="mini-btn danger" onClick={async () => {
+              {env.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(env.htmlUrl)}><ExternalLink size={12} /></button>}
+              <button title="Edit" className="mini-btn" onClick={() => void saveEnvironment(env)}><Pencil size={12} /></button>
+              <button title="Delete" className="mini-btn danger" onClick={async () => {
                 await s.confirmDialog({ title: `Delete environment ${env.name}?`, danger: true, confirmLabel: 'Delete environment', message: 'Deletes the deployment environment and its protection rules.', onConfirm: async () => {
                   await window.atlas.providers.invoke('deleteEnvironment', { id, repoFullName: repo.fullName, name: env.name }); await load(1, false);
                 } }).catch((err) => { if (err) s.toast('error', 'Delete failed', errMsg(err)); });
@@ -1745,7 +1745,7 @@ function PagesTab({ id, repo }: { id: string; repo: RemoteRepositoryInfo }) {
               <div className="lrs">{b.pusher?.login ? `by ${b.pusher.login} · ` : ''}{relativeTime(b.createdAt)}{b.duration !== undefined ? ` · ${b.duration}ms` : ''}</div>
               {b.error?.message && <div className="lrs u-color-danger">{b.error.message}</div>}
             </div>
-            {b.url && <button className="mini-btn" onClick={() => openExternal(b.url)}><ExternalLink size={12} /></button>}
+            {b.url && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(b.url)}><ExternalLink size={12} /></button>}
           </div>
         ))}
         {buildsHasMore && <div className="row u-mt-6"><button className="btn sm" disabled={buildsLoading} onClick={() => void loadBuilds(buildsPage + 1, true)}>Load more builds</button></div>}
@@ -1946,7 +1946,7 @@ function SearchTab({ id, repo, onPickRepo }: { id: string; repo: RemoteRepositor
           <div className="commit-search u-flex-1 u-h-29">
             <Search size={13} color="var(--text-4)" />
             <input className="u-w-100pct" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={mode === 'repositories' ? 'github cli language:rust stars:>100' : mode === 'code' ? 'repo:owner/name useEffect language:ts' : 'repo:owner/name fix typo author:alice'} onKeyDown={(e) => { if (e.key === 'Enter') void run(1, false); }} />
-            {query && <button className="icon-btn xs" onClick={() => setQuery('')}><X size={12} /></button>}
+            {query && <button title="Clear search" className="icon-btn xs" onClick={() => setQuery('')}><X size={12} /></button>}
           </div>
           <button className="btn sm" onClick={patchRepoQualifier} title={`Add repo:${repo.fullName} to the query`}><GitFork size={13} /> This repo</button>
           <button className="btn primary sm" disabled={loading} onClick={() => void run(1, false)}>{loading ? <Spinner size={12} /> : <Search size={13} />} Search</button>
@@ -1971,7 +1971,7 @@ function SearchTab({ id, repo, onPickRepo }: { id: string; repo: RemoteRepositor
                 </div>
               </div>
               <button className="mini-btn accent" onClick={() => onPickRepo(r.fullName)}>Open</button>
-              {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+              {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
             </div>
           ))}
         </div>
@@ -1990,7 +1990,7 @@ function SearchTab({ id, repo, onPickRepo }: { id: string; repo: RemoteRepositor
                   return frag ? <pre key={ti} className="remote-file-content u-mt-4 u-mb-0">{frag}</pre> : null;
                 })}
               </div>
-              {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+              {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
             </div>
           ))}
         </div>
@@ -2005,7 +2005,7 @@ function SearchTab({ id, repo, onPickRepo }: { id: string; repo: RemoteRepositor
                 <div className="lrt">{r.message.split('\n')[0]}</div>
                 <div className="lrs">{r.repositoryFullName} · <span className="mono">{r.sha.slice(0, 8)}</span> · {r.authorName ?? 'unknown'} · {relativeTime(r.authorDate)}</div>
               </div>
-              {r.htmlUrl && <button className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
+              {r.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(r.htmlUrl)}><ExternalLink size={12} /></button>}
             </div>
           ))}
         </div>

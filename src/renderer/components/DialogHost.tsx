@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Info, X } from 'lucide-react';
+import { AlertTriangle, Archive, ChevronRight, Copy, GitBranch, Info, Lightbulb, Trash2, X } from 'lucide-react';
 import { useApp } from '../store';
 import { runToastAction } from '../actions';
 import { t } from '../i18n';
@@ -52,6 +52,58 @@ export function DialogHost() {
 
   if (!dialog) return null;
 
+  if (dialog.kind === 'choice') {
+    const spec = dialog.spec;
+    const iconFor = (icon: string | undefined) => {
+      if (icon === 'bring') return <GitBranch size={17} />;
+      if (icon === 'leave') return <Archive size={17} />;
+      if (icon === 'discard') return <Trash2 size={17} />;
+      if (icon === 'warning') return <AlertTriangle size={17} />;
+      return <Info size={17} />;
+    };
+    return (
+      <div className="modal-backdrop dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) finish(null); }}>
+        <div className={`modal choice-modal ${spec.size && spec.size !== 'md' ? spec.size : ''} fade-in`} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="modal-head">
+            <h2>{spec.title}</h2>
+            <button className="icon-btn sm" title="Close" onClick={() => finish(null)}><X size={17} /></button>
+          </div>
+          <div className="modal-body">
+            {spec.message && <div className="modal-desc">{spec.message}</div>}
+            <div className="choice-options">
+              {spec.options.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={`choice-option ${opt.tone ? `tone-${opt.tone}` : ''}`}
+                  onClick={() => finish(opt.key)}
+                >
+                  <span className="co-icon">{iconFor(opt.icon)}</span>
+                  <span className="co-main">
+                    <span className="co-label">
+                      {opt.label}
+                      {opt.recommended && <span className="badge green">Recommended</span>}
+                    </span>
+                    {opt.description && <span className="co-desc">{opt.description}</span>}
+                  </span>
+                  <ChevronRight size={16} className="co-chevron" />
+                </button>
+              ))}
+            </div>
+            {spec.details && spec.details.length > 0 && (
+              <ul className="u-m-0 u-pl-18 u-color-text-3 u-fs-12 u-lh-1-6">
+                {spec.details.map((d, i) => <li key={i}>{d}</li>)}
+              </ul>
+            )}
+          </div>
+          <div className="modal-foot">
+            <button type="button" className="btn" onClick={() => finish(null)}>{spec.cancelLabel ?? t('Cancel')}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (dialog.kind === 'confirm') {
     const spec = dialog.spec;
     const run = async (): Promise<void> => {
@@ -72,7 +124,7 @@ export function DialogHost() {
           <div className="modal-head">
             <span style={{ color: spec.danger ? 'var(--danger)' : 'var(--warning)', display: 'inline-flex' }}><AlertTriangle size={20} /></span>
             <h2>{spec.title}</h2>
-            <button className="icon-btn sm" disabled={busy} onClick={() => finish(false)}><X size={17} /></button>
+            <button title="Close dialog" className="icon-btn sm" disabled={busy} onClick={() => finish(false)}><X size={17} /></button>
           </div>
           <div className="modal-body">
             <div className="modal-desc u-ws-pre-wrap">{spec.message}</div>
@@ -145,7 +197,7 @@ export function DialogHost() {
       <div className={`modal ${spec.size && spec.size !== 'md' ? spec.size : ''} fade-in`} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{spec.title}</h2>
-          <button className="icon-btn sm" disabled={busy} onClick={() => finish(null)}><X size={17} /></button>
+          <button title="Close dialog" className="icon-btn sm" disabled={busy} onClick={() => finish(null)}><X size={17} /></button>
         </div>
         <form
           onSubmit={(e) => { e.preventDefault(); void submit(); }} className="u-d-flex u-fd-column u-min-h-0"
@@ -218,6 +270,68 @@ export function DialogHost() {
   );
 }
 
+export function ErrorDialogHost() {
+  const report = useApp((s) => s.errorDialog);
+  const close = useApp((s) => s.closeError);
+  const toast = useApp((s) => s.toast);
+
+  useEffect(() => {
+    if (!report) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [report, close]);
+
+  if (!report) return null;
+  const copyDetails = async (): Promise<void> => {
+    const text = [report.title, report.summary, report.hint ? `How to fix: ${report.hint}` : '', report.details ?? ''].filter(Boolean).join('\n\n');
+    try {
+      await window.atlas.app.clipboardWrite(text);
+      toast('success', 'Error details copied');
+    } catch { /* clipboard may be unavailable */ }
+  };
+
+  return (
+    <div className="modal-backdrop error-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="modal lg error-dialog fade-in" role="alertdialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <span style={{ color: 'var(--danger)', display: 'inline-flex' }}><AlertTriangle size={20} /></span>
+          <h2>{report.title}</h2>
+          <button className="icon-btn sm" title="Close error details" onClick={close}><X size={17} /></button>
+        </div>
+        <div className="modal-body">
+          <div className="error-summary">{report.summary}</div>
+          {report.hint && (
+            <div className="notice info error-hint">
+              <Lightbulb size={15} />
+              <div>
+                <b>What you can do</b>
+                <span>{report.hint}</span>
+              </div>
+            </div>
+          )}
+          {report.details && report.details !== report.summary && (
+            <div className="error-details">
+              <div className="error-details-head">
+                <span>Full error output</span>
+                <button className="mini-btn" title="Copy the full error output to the clipboard" onClick={() => void copyDetails()}><Copy size={12} /> Copy details</button>
+              </div>
+              <pre>{report.details}</pre>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot">
+          <span className="dim u-fs-11-5">Press Esc to close</span>
+          <span className="mf-spacer" />
+          <button className="btn primary" onClick={close}>{t('Close')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Toasts() {
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismissToast);
@@ -230,7 +344,7 @@ export function Toasts() {
           <span className="toast-ico">{icons[t.kind]}</span>
           <div className="toast-body">
             <div className="toast-title">{t.title}</div>
-            {t.message && <div className="toast-msg">{t.message}</div>}
+            {t.message && <div className="toast-msg" title={t.message}>{t.message}</div>}
             {t.actionLabel && t.actionId && (
               <button
                 className="mini-btn accent toast-action"
@@ -240,7 +354,7 @@ export function Toasts() {
               </button>
             )}
           </div>
-          <button className="toast-close" onClick={() => dismiss(t.id)}><X size={14} /></button>
+          <button title="Dismiss notification" className="toast-close" onClick={() => dismiss(t.id)}><X size={14} /></button>
         </div>
       ))}
     </div>

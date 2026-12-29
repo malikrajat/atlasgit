@@ -220,7 +220,7 @@ function DependabotView({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
               <span className="badge blue">{a.dependencyEcosystem || 'ecosystem'}</span>
               <span className={`badge ${a.state === 'open' ? 'amber' : 'green'}`}>{a.state}</span>
               <span className="grow" />
-              {a.htmlUrl && <button className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
+              {a.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
               {a.state === 'open'
                 ? <button className="mini-btn" onClick={() => void dismissAlert(a)}>Dismiss</button>
                 : <button className="mini-btn" onClick={() => void reopenAlert(a)}>Reopen</button>}
@@ -254,7 +254,7 @@ function DependabotView({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
             <Lock size={14} color="var(--accent)" />
             <div className="lrm"><div className="lrt mono u-fs-12">{sec.name}</div><div className="lrs">{sec.updatedAt ? `Updated ${relativeTime(sec.updatedAt)}` : ''}</div></div>
             <button className="mini-btn" onClick={() => void addSecret(sec)}><Pencil size={12} /> Update</button>
-            <button className="mini-btn danger" onClick={() => void removeSecret(sec.name)}><Trash2 size={12} /></button>
+            <button title="Delete" className="mini-btn danger" onClick={() => void removeSecret(sec.name)}><Trash2 size={12} /></button>
           </div>
         ))}
       </div>
@@ -284,7 +284,7 @@ function DependabotView({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
                 <button className="mini-btn" onClick={() => void pullCommand(pr.number, 'ignore')}>Ignore dependency</button>
               </div>
             </div>
-            {pr.url && <button className="mini-btn" onClick={() => openExternal(pr.url)}><ExternalLink size={12} /></button>}
+            {pr.url && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(pr.url)}><ExternalLink size={12} /></button>}
           </div>
         ))}
       </div>
@@ -342,7 +342,7 @@ function CodeScanningView({ id, repo }: { id: string; repo: RemoteRepositoryInfo
         <select className="select sm" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="">Any severity</option>{['critical', 'high', 'medium', 'low', 'warning', 'note', 'error'].map((x) => <option key={x} value={x}>{x}</option>)}</select>
         <input className="input sm u-w-150" value={tool} onChange={(e) => setTool(e.target.value)} placeholder="Tool name" />
         <button className="btn sm" onClick={() => void load()}><Search size={13} /> Apply</button>
-        <button className="icon-btn sm" onClick={() => void load()}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button>
+        <button title="Refresh" className="icon-btn sm" onClick={() => void load()}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button>
       </div>
       {error && <div className="notice warn"><AlertTriangle size={14} /><span>{error}</span></div>}
       {loading && alerts.length === 0 && <Loading label="Loading code scanning alerts…" />}
@@ -355,7 +355,7 @@ function CodeScanningView({ id, repo }: { id: string; repo: RemoteRepositoryInfo
             {a.toolName && <span className="badge blue">{a.toolName}{a.toolVersion ? ` ${a.toolVersion}` : ''}</span>}
             <span className={`badge ${a.state === 'open' ? 'amber' : 'green'}`}>{a.state}</span>
             <span className="grow" />
-            {a.htmlUrl && <button className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
+            {a.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
             {a.state === 'open' ? <button className="mini-btn" onClick={() => void dismiss(a)}>Dismiss</button> : <button className="mini-btn" onClick={() => void reopen(a)}>Reopen</button>}
           </div>
           {a.message && <div className="u-fs-12 u-mt-4">{a.message}</div>}
@@ -422,7 +422,7 @@ function SecretScanningView({ id, repo }: { id: string; repo: RemoteRepositoryIn
         <select className="select sm" value={state} onChange={(e) => setState(e.target.value)}><option value="open">Open</option><option value="resolved">Resolved</option><option value="">All states</option></select>
         <select className="select sm" value={resolution} onChange={(e) => setResolution(e.target.value)}><option value="">Any resolution</option>{['false_positive', 'wont_fix', 'revoked', 'used_in_tests'].map((x) => <option key={x} value={x}>{x.replace(/_/g, ' ')}</option>)}</select>
         <button className="btn sm" onClick={() => void load()}><Search size={13} /> Apply</button>
-        <button className="icon-btn sm" onClick={() => void load()}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button>
+        <button title="Refresh" className="icon-btn sm" onClick={() => void load()}><RefreshCw size={13} className={loading ? 'spin' : ''} /></button>
       </div>
       {error && <div className="notice warn"><AlertTriangle size={14} /><span>{error}</span></div>}
       {loading && alerts.length === 0 && <Loading label="Loading secret scanning alerts…" />}
@@ -435,7 +435,7 @@ function SecretScanningView({ id, repo }: { id: string; repo: RemoteRepositoryIn
             {a.validity && <span className={`badge ${a.validity === 'active' ? 'red' : 'green'}`}>validity: {a.validity}</span>}
             {a.publiclyLeaked && <span className="badge red">publicly leaked</span>}
             <span className="grow" />
-            {a.htmlUrl && <button className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
+            {a.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(a.htmlUrl)}><ExternalLink size={12} /></button>}
             {a.state === 'open' ? <button className="mini-btn" onClick={() => void resolve(a)}>Resolve</button> : <button className="mini-btn" onClick={() => void reopen(a)}>Reopen</button>}
           </div>
           <div className="row wrap u-gap-4 u-mt-4">
@@ -552,7 +552,7 @@ function AdvisoriesView({ id, repo }: { id: string; repo: RemoteRepositoryInfo }
         {adv.cveId && <span className="badge">CVE: {adv.cveId}</span>}
         {adv.state && <span className="badge">{adv.state}</span>}
         <span className="grow" />
-        {adv.htmlUrl && <button className="mini-btn" onClick={() => openExternal(adv.htmlUrl)}><ExternalLink size={12} /></button>}
+        {adv.htmlUrl && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(adv.htmlUrl)}><ExternalLink size={12} /></button>}
         {repoScoped && <>
           <button className="mini-btn" onClick={() => void editAdvisory(adv)}><Pencil size={12} /> Edit</button>
           {!adv.cveId && adv.state === 'published' && <button className="mini-btn accent" onClick={() => void requestCve(adv)}>Request CVE</button>}
@@ -698,18 +698,18 @@ function DiscussionCommentCard({ c, onReply, onEdit, onDelete, onAnswer }: {
         {c.isAnswer && <span className="badge green"><Check size={10} /> answer</span>}
         {c.createdAt && <span className="field-hint">{relativeTime(c.createdAt)}</span>}
         <span className="grow" />
-        {c.url && <button className="mini-btn" onClick={() => openExternal(c.url)}><ExternalLink size={12} /></button>}
+        {c.url && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(c.url)}><ExternalLink size={12} /></button>}
         <button className="mini-btn" onClick={() => onReply(c.id)}>Reply</button>
         <button className="mini-btn" onClick={() => onAnswer(c, !c.isAnswer)}>{c.isAnswer ? 'Unmark answer' : 'Mark as answer'}</button>
-        <button className="mini-btn" onClick={() => onEdit(c)}><Pencil size={12} /></button>
-        <button className="mini-btn danger" onClick={() => onDelete(c)}><Trash2 size={12} /></button>
+        <button title="Edit" className="mini-btn" onClick={() => onEdit(c)}><Pencil size={12} /></button>
+        <button title="Delete" className="mini-btn danger" onClick={() => onDelete(c)}><Trash2 size={12} /></button>
       </div>
       <pre className="remote-file-content u-mt-4 u-mb-0">{c.body}</pre>
       {(c.replies ?? []).length > 0 && (
         <div className="u-ml-16 u-mt-6">
           {c.replies!.map((r) => (
             <div key={r.id} className="u-mb-4" style={{ borderLeft: '2px solid var(--border)', paddingLeft: 8 }}>
-              <div className="row wrap u-gap-4"><b className="u-fs-12">{r.author || 'unknown'}</b>{r.createdAt && <span className="field-hint">{relativeTime(r.createdAt)}</span>}<span className="grow" /><button className="mini-btn" onClick={() => onReply(r.id)}>Reply</button><button className="mini-btn" onClick={() => onEdit(r)}><Pencil size={11} /></button><button className="mini-btn danger" onClick={() => onDelete(r)}><Trash2 size={11} /></button></div>
+              <div className="row wrap u-gap-4"><b className="u-fs-12">{r.author || 'unknown'}</b>{r.createdAt && <span className="field-hint">{relativeTime(r.createdAt)}</span>}<span className="grow" /><button className="mini-btn" onClick={() => onReply(r.id)}>Reply</button><button title="Edit" className="mini-btn" onClick={() => onEdit(r)}><Pencil size={11} /></button><button title="Delete" className="mini-btn danger" onClick={() => onDelete(r)}><Trash2 size={11} /></button></div>
               <div className="u-fs-12 u-ws-pre-wrap u-mt-2">{r.body}</div>
             </div>
           ))}
@@ -1229,8 +1229,8 @@ export function GithubProjectsPanel({ id, repo }: { id: string; repo: RemoteRepo
                       <span className="badge blue">{v.layout || 'TABLE'}</span><b>{v.name || `View ${v.id}`}</b>
                       {v.number !== undefined && <span className="badge">#{v.number}</span>}
                       <span className="grow" />
-                      <button className="mini-btn" onClick={() => void saveView(selected, v)}><Pencil size={11} /></button>
-                      <button className="mini-btn danger" onClick={() => void deleteView(selected, v)}><Trash2 size={11} /></button>
+                      <button title="Edit" className="mini-btn" onClick={() => void saveView(selected, v)}><Pencil size={11} /></button>
+                      <button title="Delete" className="mini-btn danger" onClick={() => void deleteView(selected, v)}><Trash2 size={11} /></button>
                     </div>
                     {v.filter && <div className="field-hint u-mt-4">filter: <code>{v.filter}</code></div>}
                     {(v.fields ?? []).length > 0 && <div className="row wrap u-gap-4 u-mt-4">{(v.fields ?? []).map((f) => <span key={f} className="badge">{f}</span>)}</div>}
@@ -1251,9 +1251,9 @@ export function GithubProjectsPanel({ id, repo }: { id: string; repo: RemoteRepo
                 {item.state && <span className={`badge ${item.state === 'OPEN' ? 'green' : ''}`}>{item.state}</span>}
                 {item.repoFullName && <span className="badge">{item.repoFullName}</span>}
                 <span className="grow" />
-                {item.url && <button className="mini-btn" onClick={() => openExternal(item.url)}><ExternalLink size={12} /></button>}
+                {item.url && <button title="Open in browser" className="mini-btn" onClick={() => openExternal(item.url)}><ExternalLink size={12} /></button>}
                 <button className="mini-btn" onClick={() => void setField(selected, item)}><Pencil size={12} /> Set field</button>
-                <button className="mini-btn danger" onClick={() => void removeItem(selected, item)}><Trash2 size={12} /></button>
+                <button title="Delete" className="mini-btn danger" onClick={() => void removeItem(selected, item)}><Trash2 size={12} /></button>
               </div>
               {item.body && <div className="field-hint u-mt-4">{item.body}</div>}
               {Object.keys(item.fieldValues).length > 0 && (

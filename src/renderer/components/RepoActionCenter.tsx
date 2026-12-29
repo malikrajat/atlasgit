@@ -10,6 +10,7 @@ import { GRAPH_PALETTE } from '../../shared/graph';
 import { knownRepoWebLink } from '../../shared/repoUrl';
 import { colorForSeed, relativeTime } from '../utils/format';
 import { analyzeRepo, type RepoInsight } from '../utils/repoActions';
+import { repoChangedAt, repoStatus } from '../utils/repoTable';
 import { openRepoWebLink } from '../utils/repoBrowser';
 import { pullRepoPath, pushActiveRepo } from '../actions';
 import { Spinner } from './ui';
@@ -94,8 +95,8 @@ export function RepoActionCenter() {
     };
     return rows
       .filter(matchesFilter)
-      .sort((a, b) => b.insight.priority - a.insight.priority
-        || (b.repo.lastOpenedAt || 0) - (a.repo.lastOpenedAt || 0)
+      .sort((a, b) => repoStatus(a.repo).rank - repoStatus(b.repo).rank
+        || repoChangedAt(b.repo) - repoChangedAt(a.repo)
         || (a.repo.alias || a.repo.name).localeCompare(b.repo.alias || b.repo.name));
   }, [rows, filter, search, workspacePaths]);
 
@@ -205,7 +206,7 @@ export function RepoActionCenter() {
           <div className="home-repo-summary">{insight.summary}</div>
           <div className="home-repo-meta">
             <span className="home-repo-path" title={r.path}><FolderGit2 size={11} /> {r.path}</span>
-            {r.lastOpenedAt > 0 && <span title="Last opened"><Clock size={11} /> {relativeTime(r.lastOpenedAt)}</span>}
+            {repoChangedAt(r) > 0 && <span title={r.lastModifiedAt ? 'Last modified' : 'Last opened'}><Clock size={11} /> {relativeTime(repoChangedAt(r))}</span>}
           </div>
           {(insight.staged > 0 || insight.unstaged > 0 || insight.untracked > 0 || insight.conflicted > 0 || insight.ahead > 0 || insight.behind > 0 || insight.gone) && !insight.missing && (
             <div className="home-repo-chips">
