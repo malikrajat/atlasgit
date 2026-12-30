@@ -1,5 +1,5 @@
 use super::branching::{resolve_commit, validate_branch_name};
-use super::repository::validate_repo;
+use super::repository::{resolve_repo_path, validate_repo};
 use super::runner::{GitError, GitRunner, RunOptions};
 use crate::diffparse::{build_added_file_diff, build_patch_for_hunks};
 use serde_json::{json, Value};
@@ -582,6 +582,44 @@ pub fn get_config(
     Ok(out)
 }
 
+fn valid_config_key(key: &str) -> bool {
+    // section(.subsection)+. Git permits only letters, digits and hyphens in
+    // the section and variable name (the final component); a subsection may
+    // additionally contain underscores.
+    let parts: Vec<&str> = key.split('.').collect();
+    if parts.len() < 2 || parts.iter().any(|p| p.is_empty()) {
+        return false;
+    }
+    let simple = |part: &str| part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let first = parts[0];
+    let last = parts[parts.len() - 1];
+    first
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_alphabetic())
+        .unwrap_or(false)
+        && simple(first)
+        && simple(last)
+        && parts[1..parts.len() - 1].iter().all(|part| {
+            part.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+}
+
+fn config_cwd(
+    runner: &GitRunner,
+    repo_path: Option<&str>,
+    scope: &str,
+) -> Result<String, GitError> {
+    if scope == "local" {
+        Ok(validate_repo(runner, repo_path.unwrap_or(""))?.path)
+    } else {
+        Ok(std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| ".".into()))
+    }
+}
+
 pub fn set_config(
     runner: &GitRunner,
     repo_path: Option<&str>,
@@ -589,37 +627,13 @@ pub fn set_config(
     key: &str,
     value: &str,
 ) -> Result<(), GitError> {
-    // Validate key: section(.subsection)+ and safe characters.
-    let valid_key = {
-        let mut parts = key.split('.');
-        let first = parts.next().unwrap_or("");
-        let rest: Vec<&str> = parts.collect();
-        !first.is_empty()
-            && !rest.is_empty()
-            && rest.iter().all(|p| !p.is_empty())
-            && key
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-            && first
-                .chars()
-                .next()
-                .map(|c| c.is_ascii_alphabetic())
-                .unwrap_or(false)
-    };
-    if !valid_key {
+    if !valid_config_key(key) {
         return Err(GitError::new(format!("Invalid Git config key: {key}")));
     }
     if value.contains('\0') {
         return Err(GitError::new("Config value cannot contain NUL"));
     }
-    let cwd = if scope == "local" {
-        let v = validate_repo(runner, repo_path.unwrap_or(""))?;
-        v.path
-    } else {
-        std::env::current_dir()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| ".".into())
-    };
+    let cwd = config_cwd(runner, repo_path, scope)?;
     runner.run(
         &cwd,
         &[
@@ -633,6 +647,36 @@ pub fn set_config(
             value,
         ],
         &RunOptions::default(),
+    )?;
+    Ok(())
+}
+
+pub fn unset_config(
+    runner: &GitRunner,
+    repo_path: Option<&str>,
+    scope: &str,
+    key: &str,
+) -> Result<(), GitError> {
+    if !valid_config_key(key) {
+        return Err(GitError::new(format!("Invalid Git config key: {key}")));
+    }
+    let cwd = config_cwd(runner, repo_path, scope)?;
+    let mut opts = read_env();
+    // Removing an already-absent key is a harmless no-op.
+    opts.allow_exit_codes = vec![0, 1, 5];
+    runner.run(
+        &cwd,
+        &[
+            "config",
+            if scope == "global" {
+                "--global"
+            } else {
+                "--local"
+            },
+            "--unset-all",
+            key,
+        ],
+        &opts,
     )?;
     Ok(())
 }
@@ -775,7 +819,9 @@ pub fn run_maintenance(
         ..Default::default()
     };
     let res = match action {
-        "gc" => runner.run(&v.path, &["gc", "--auto", "--quiet"], &ropts)?,
+        // The manual "Run git gc" command performs a real full garbage
+        // collection. Background maintenance still uses `git gc --auto`.
+        "gc" => runner.run(&v.path, &["gc", "--quiet"], &ropts)?,
         "fsck" => runner.run(&v.path, &["fsck", "--no-progress", "--no-dangling"], &ropts)?,
         other => {
             return Err(GitError::new(format!(
@@ -789,6 +835,268 @@ pub fn run_maintenance(
     } else {
         out
     })
+}
+
+// ---------- Interactive Git commands ----------
+
+pub fn get_status(runner: &GitRunner, repo_path: &str) -> Result<Value, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let res = runner.run(&v.path, &["status", "--short", "--branch"], &read_env())?;
+    let porcelain = runner.run(&v.path, &["status", "--porcelain"], &read_env())?;
+    let output = format!("{}{}", res.stdout, res.stderr)
+        .trim_end()
+        .to_string();
+    Ok(json!({
+        "output": output,
+        "clean": porcelain.stdout.trim().is_empty()
+    }))
+}
+
+pub fn restore_paths(runner: &GitRunner, repo_path: &str, opts: &Value) -> Result<(), GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let paths: Vec<String> = opts["paths"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str())
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if paths.is_empty() {
+        return Err(GitError::new("Select at least one tracked file to restore"));
+    }
+    for p in &paths {
+        if Path::new(p).is_absolute() || p.starts_with('-') {
+            return Err(GitError::new(format!(
+                "Invalid repository-relative path: {p}"
+            )));
+        }
+        resolve_repo_path(&v.path, p).map_err(GitError::new)?;
+    }
+    let mode = opts["mode"].as_str().unwrap_or("worktree");
+    let mut args: Vec<String> = vec!["restore".into()];
+    match mode {
+        "worktree" => args.push("--worktree".into()),
+        "staged" => args.push("--staged".into()),
+        "both" => {
+            args.push("--staged".into());
+            args.push("--worktree".into());
+        }
+        other => {
+            return Err(GitError::new(format!(
+                "Unknown restore mode: {other}. Use worktree, staged or both."
+            )))
+        }
+    }
+    if let Some(source) = opts["source"]
+        .as_str()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        let resolved = resolve_commit(runner, &v, source)?;
+        args.push("--source".into());
+        args.push(resolved);
+    }
+    args.push("--".into());
+    args.extend(paths);
+    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let ropts = RunOptions {
+        timeout_ms: Some(180_000),
+        ..Default::default()
+    };
+    runner.run(&v.path, &refs, &ropts)?;
+    Ok(())
+}
+
+const SHOW_OUTPUT_LIMIT: usize = 400_000;
+
+pub fn get_show(runner: &GitRunner, repo_path: &str, target: &str) -> Result<Value, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let resolved = resolve_commit(runner, &v, target)?;
+    let ropts = RunOptions {
+        timeout_ms: Some(120_000),
+        ..Default::default()
+    };
+    let res = runner.run(
+        &v.path,
+        &[
+            "show",
+            "--no-color",
+            "--no-ext-diff",
+            "--stat",
+            "--summary",
+            "--patch",
+            "--format=fuller",
+            &resolved,
+        ],
+        &ropts,
+    )?;
+    let full = format!("{}{}", res.stdout, res.stderr)
+        .trim_end()
+        .to_string();
+    let truncated = full.chars().count() > SHOW_OUTPUT_LIMIT;
+    let output: String = if truncated {
+        full.chars().take(SHOW_OUTPUT_LIMIT).collect()
+    } else {
+        full
+    };
+    Ok(json!({
+        "ref": target,
+        "sha": resolved,
+        "output": output,
+        "truncated": truncated
+    }))
+}
+
+pub fn get_shortlog(runner: &GitRunner, repo_path: &str, opts: &Value) -> Result<Value, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let mut args: Vec<String> = vec!["shortlog".into(), "-s".into(), "-n".into(), "-e".into()];
+    if opts["all"].as_bool() == Some(true) {
+        args.push("--all".into());
+    } else {
+        let target = opts["target"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("HEAD");
+        args.push(resolve_commit(runner, &v, target)?);
+    }
+    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let ropts = RunOptions {
+        timeout_ms: Some(120_000),
+        ..Default::default()
+    };
+    let res = runner.run(&v.path, &refs, &ropts)?;
+    let output = format!("{}{}", res.stdout, res.stderr)
+        .trim_end()
+        .to_string();
+    let mut entries = Vec::new();
+    for line in res.stdout.lines() {
+        let mut parts = line.trim().splitn(2, |c: char| c.is_whitespace());
+        let count = parts
+            .next()
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        if count == 0 {
+            continue;
+        }
+        let who = parts.next().unwrap_or("").trim();
+        if who.is_empty() {
+            continue;
+        }
+        let (author, email) = match (who.rfind('<'), who.ends_with('>')) {
+            (Some(idx), true) if idx > 0 => (
+                who[..idx].trim().to_string(),
+                who[idx + 1..who.len() - 1].to_string(),
+            ),
+            _ => (who.to_string(), String::new()),
+        };
+        entries.push(json!({ "author": author, "email": email, "count": count }));
+    }
+    Ok(json!({ "entries": entries, "output": output }))
+}
+
+pub fn get_cherry(runner: &GitRunner, repo_path: &str, opts: &Value) -> Result<Value, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let upstream_in = opts["upstream"]
+        .as_str()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| GitError::new("Choose an upstream branch for git cherry"))?;
+    let head_in = opts["head"]
+        .as_str()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("HEAD");
+    let upstream = resolve_commit(runner, &v, upstream_in)?;
+    let head = resolve_commit(runner, &v, head_in)?;
+    let ropts = RunOptions {
+        timeout_ms: Some(120_000),
+        ..Default::default()
+    };
+    let res = runner.run(&v.path, &["cherry", "-v", &upstream, &head], &ropts)?;
+    let output = format!("{}{}", res.stdout, res.stderr)
+        .trim_end()
+        .to_string();
+    let mut entries = Vec::new();
+    for line in res.stdout.lines() {
+        let trimmed = line.trim();
+        let mut chars = trimmed.chars();
+        let sign = chars.next().unwrap_or(' ');
+        if sign != '+' && sign != '-' {
+            continue;
+        }
+        let rest = chars.as_str().trim_start();
+        let Some((sha, subject)) = rest.split_once(char::is_whitespace) else {
+            continue;
+        };
+        entries.push(json!({
+            "sha": sha,
+            "subject": subject.trim(),
+            "sign": sign.to_string()
+        }));
+    }
+    Ok(json!({
+        "upstream": upstream_in,
+        "head": head_in,
+        "entries": entries,
+        "output": output
+    }))
+}
+
+pub fn get_release_notes(
+    runner: &GitRunner,
+    repo_path: &str,
+    target_ref: &str,
+) -> Result<Value, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    let requested = target_ref.trim();
+    let target_in = if requested.is_empty() {
+        "HEAD"
+    } else {
+        requested
+    };
+    let target = resolve_commit(runner, &v, target_in)?;
+    let parent = format!("{target}^");
+    let previous_tag = runner
+        .run(
+            &v.path,
+            &["describe", "--tags", "--abbrev=0", &parent],
+            &read_env(),
+        )
+        .ok()
+        .map(|r| r.stdout.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let range = match &previous_tag {
+        Some(tag) => format!("{tag}..{target}"),
+        None => target.clone(),
+    };
+    let ropts = RunOptions {
+        timeout_ms: Some(120_000),
+        ..Default::default()
+    };
+    let res = runner.run(
+        &v.path,
+        &[
+            "log",
+            "--no-merges",
+            "--reverse",
+            "--pretty=format:- %s (%h, %an)",
+            &range,
+        ],
+        &ropts,
+    )?;
+    let notes = res.stdout.trim_end().to_string();
+    let mut out = json!({
+        "target": target,
+        "targetRef": target_in,
+        "notes": notes
+    });
+    if let Some(tag) = previous_tag {
+        out["previousTag"] = json!(tag);
+    }
+    Ok(out)
 }
 
 pub fn apply_patch(

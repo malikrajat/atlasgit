@@ -321,6 +321,51 @@ export interface ReflogEntry {
   message: string;
 }
 
+export interface GitStatusResult {
+  /** Output of `git status --short --branch`. */
+  output: string;
+  clean: boolean;
+}
+
+export interface GitShowResult {
+  ref: string;
+  sha: string;
+  output: string;
+  truncated: boolean;
+}
+
+export interface ShortlogEntry {
+  author: string;
+  email: string;
+  count: number;
+}
+
+export interface GitShortlogResult {
+  entries: ShortlogEntry[];
+  output: string;
+}
+
+export interface GitCherryEntry {
+  sha: string;
+  subject: string;
+  /** `+` means the commit has no equivalent in the upstream branch; `-` means it does. */
+  sign: '+' | '-';
+}
+
+export interface GitCherryResult {
+  upstream: string;
+  head: string;
+  entries: GitCherryEntry[];
+  output: string;
+}
+
+export interface ReleaseNotesResult {
+  target: string;
+  targetRef: string;
+  previousTag?: string;
+  notes: string;
+}
+
 export interface CommitFileVersion {
   sha: string;
   path: string;
@@ -374,6 +419,14 @@ export interface MergeOptions {
 export interface ResetOptions {
   mode: 'soft' | 'mixed' | 'hard' | 'merge' | 'keep';
   target: string;
+}
+
+export interface RestoreOptions {
+  paths: string[];
+  /** Commit-ish to restore from. The backend defaults to HEAD when omitted for worktree restores. */
+  source?: string;
+  /** worktree = discard working changes, staged = reset index, both = restore index and working tree. */
+  mode: 'worktree' | 'staged' | 'both';
 }
 
 export interface RebaseOptions {
@@ -3657,8 +3710,10 @@ export interface UndoState {
 
 export interface GitCallMap {
   getState: { args: void; result: RepoSnapshot };
+  getStatus: { args: void; result: GitStatusResult };
   getGraph: { args: GraphOptions; result: GraphData };
   getCommitDetails: { args: { sha: string }; result: CommitDetails };
+  gitShow: { args: { ref: string }; result: GitShowResult };
   getDiff: { args: { source: DiffSource }; result: DiffResult };
   getFileContent: { args: { path: string; rev?: string }; result: EditorFileResult };
   saveFileContent: { args: { path: string; content: string }; result: void };
@@ -3681,12 +3736,14 @@ export interface GitCallMap {
   renameBranch: { args: { oldName: string; newName: string }; result: RepoSnapshot };
   pinBranch: { args: { name: string; pinned: boolean }; result: RepoSnapshot };
   checkout: { args: { target: string; createFromRemote?: boolean; force?: boolean }; result: RepoSnapshot };
+  switch: { args: { target: string; createFromRemote?: boolean; force?: boolean }; result: RepoSnapshot };
   setUpstream: { args: { branch: string; upstream: string | null }; result: RepoSnapshot };
   merge: { args: { branch: string; options?: MergeOptions }; result: RepoSnapshot };
   rebase: { args: RebaseOptions; result: RepoSnapshot };
   cherryPick: { args: { shas: string[]; noCommit?: boolean }; result: RepoSnapshot };
   revert: { args: { sha: string; mainline?: number; noCommit?: boolean }; result: RepoSnapshot };
   reset: { args: ResetOptions; result: RepoSnapshot };
+  restore: { args: RestoreOptions; result: RepoSnapshot };
   abortOperation: { args: { kind?: OperationState['kind'] }; result: RepoSnapshot };
   continueOperation: { args: { kind?: OperationState['kind']; message?: string }; result: RepoSnapshot };
   skipOperation: { args: { kind?: OperationState['kind'] }; result: RepoSnapshot };
@@ -3699,6 +3756,7 @@ export interface GitCallMap {
   stashBranch: { args: { index: number; branch: string }; result: RepoSnapshot };
   createTag: { args: TagOptions; result: RepoSnapshot };
   deleteTag: { args: { name: string; remote?: string }; result: RepoSnapshot };
+  pushTag: { args: { name: string; remote?: string }; result: RepoSnapshot };
   pushTags: { args: { remote?: string }; result: RepoSnapshot };
   addRemote: { args: RemoteOptions; result: RepoSnapshot };
   removeRemote: { args: { name: string }; result: RepoSnapshot };
@@ -3710,6 +3768,9 @@ export interface GitCallMap {
   deleteRemoteBranch: { args: { remote: string; branch: string }; result: RepoSnapshot };
   pruneRemotes: { args: { remote?: string }; result: RepoSnapshot };
   compareRefs: { args: { from: string; to: string }; result: { commits: GraphCommit[]; files: FileDiff[] } };
+  cherry: { args: { upstream: string; head?: string }; result: GitCherryResult };
+  shortlog: { args: { target?: string; all?: boolean }; result: GitShortlogResult };
+  getReleaseNotes: { args: { target: string }; result: ReleaseNotesResult };
   bisect: { args: { action: 'start' | 'good' | 'bad' | 'reset' | 'skip'; rev?: string }; result: { snapshot: RepoSnapshot; output: string; state: BisectState } };
   getBisectState: { args: void; result: BisectState };
   addNote: { args: { sha: string; message: string; overwrite?: boolean }; result: string };
@@ -3733,6 +3794,7 @@ export interface GitCallMap {
   abortGitflow: { args: void; result: RepoSnapshot };
   getConfig: { args: { scope: 'local' | 'global'; key?: string }; result: { key: string; value: string; scope: string }[] };
   setConfig: { args: { scope: 'local' | 'global'; key: string; value: string }; result: void };
+  unsetConfig: { args: { scope: 'local' | 'global'; key: string }; result: void };
   undo: { args: void; result: RepoSnapshot };
   redo: { args: void; result: RepoSnapshot };
   getUndoState: { args: void; result: UndoState };

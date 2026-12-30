@@ -1,9 +1,24 @@
-import type { AiFeature, BranchInfo, CopilotCommandPlan, CopilotCommandStep, DiffSource, GitCommand, OperationState, RepoSnapshot, TabSelection, TabState } from '../shared/types';
+import type {
+  AiFeature, BranchInfo, CopilotCommandPlan, CopilotCommandStep, DiffSource, GitCherryEntry, GitCommand,
+  OperationState, ProviderConfig, RepoSnapshot, TabSelection, TabState,
+} from '../shared/types';
 import { useApp } from './store';
 import { errText, shortSha } from './store';
 import { t } from './i18n';
 import { PROVIDER_META } from '../shared/defaults';
-import { prScopeFromRemotes, prScopeFromRemoteUrl, selectHostingProvider, type PrScope } from '../shared/prScope';
+import { prScopeFromRemotes, prScopeFromRemoteUrl, providerMatchesLink, selectHostingProvider, type PrScope } from '../shared/prScope';
+import { repoWebLinkFromRemotes } from '../shared/repoUrl';
+import { suggestReleaseTag } from '../shared/release';
+
+function selectedCommitSha(): string | undefined {
+  const s = useApp.getState();
+  const selection = s.selections[s.activeTabId];
+  return selection?.kind === 'commit' ? selection.sha : undefined;
+}
+
+function parseCommitRefs(raw: string): string[] {
+  return raw.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+}
 
 export function activeRepo(): { repoPath: string; snap: RepoSnapshot; tab: TabState } | null {
   const s = useApp.getState();
@@ -934,30 +949,40 @@ export async function revertCommitAction(sha: string, isMerge = false): Promise<
   void ok;
 }
 
-export async function resetAction(target: string, currentBranch?: string | null): Promise<void> {
+export async function resetAction(
+  target: string,
+  currentBranch?: string | null,
+  presetMode?: 'soft' | 'mixed' | 'hard',
+): Promise<void> {
   const a = requireRepo();
   if (!a) return;
   const s = useApp.getState();
   const label = currentBranch ?? a.snap.head.branch ?? 'HEAD';
-  await s.openForm({
+  const run = async (mode: 'soft' | 'mixed' | 'hard'): Promise<void> => {
+    const gitRun = async (): Promise<void> => {
+      await s.git(a.repoPath, 'reset', { mode, target });
+      s.toast('success', `Reset (${mode}) complete`, `${label} → ${shortSha(target)}`);
+    };
+    if (mode === 'hard' && a.snap.files.length > 0) {
+      const ok = await s.confirmDialog({
+        title: 'Discard all local changes?', danger: true, confirmLabel: 'Hard reset',
+        message: `A hard reset will permanently discard ${a.snap.files.length} uncommitted change(s) in the working tree and index. This cannot be undone by Git.`,
+        details: ['Use stashing first if you want to keep these changes.'], onConfirm: gitRun,
+      });
+      void ok;
+    } else await gitRun();
+  };
+  if (presetMode) {
+    await run(presetMode);
+    return;
+  }
+  const result = await s.openForm({
     title: `Reset ${label} to ${shortSha(target)}`, submitLabel: 'Reset', danger: true, size: 'sm',
     description: 'Reset moves the current branch pointer and may update the index and working tree depending on the mode.\n\n• Soft: keep all changes staged.\n• Mixed: keep changes in the working directory, unstaged.\n• Hard: discard all changes in the index and working tree.',
     fields: [{ name: 'mode', label: 'Reset mode', type: 'select', value: 'mixed', options: [{ label: 'Soft — keep changes staged', value: 'soft' }, { label: 'Mixed — keep changes unstaged', value: 'mixed' }, { label: 'Hard — discard all changes', value: 'hard' }] }],
-    onSubmit: async (v) => {
-      const mode = String(v.mode) as 'soft' | 'mixed' | 'hard';
-      const run = async (): Promise<void> => {
-        await s.git(a.repoPath, 'reset', { mode, target });
-        s.toast('success', `Reset (${mode}) complete`, `${label} → ${shortSha(target)}`);
-      };
-      if (mode === 'hard' && a.snap.files.length > 0) {
-        await s.confirmDialog({
-          title: 'Discard all local changes?', danger: true, confirmLabel: 'Hard reset',
-          message: `A hard reset will permanently discard ${a.snap.files.length} uncommitted change(s) in the working tree and index. This cannot be undone by Git.`,
-          details: ['Use stashing first if you want to keep these changes.'], onConfirm: run,
-        });
-      } else await run();
-    },
+    onSubmit: async () => { /* run after the form closes so the hard-reset warning can open */ },
   }).catch(() => null);
+  if (result) await run(String(result.mode) as 'soft' | 'mixed' | 'hard');
 }
 
 // ---------- Stash / tags ----------
@@ -1021,24 +1046,33 @@ export async function createTagAction(target?: string, presetName = ''): Promise
   const a = requireRepo();
   if (!a) return;
   const s = useApp.getState();
-  await s.openForm({
+  const values = await s.openForm({
     title: target ? `Create tag at ${shortSha(target)}` : 'Create Tag', submitLabel: 'Create tag', size: 'sm',
     fields: [
       { name: 'name', label: 'Tag name', placeholder: 'v1.0.0', value: presetName, required: true },
+      { name: 'target', label: 'Tag target', value: target ?? 'HEAD', required: true, hint: 'A commit SHA, branch or tag. Use the selected commit, HEAD, or any other ref.' },
       { name: 'message', label: 'Message', placeholder: 'Leave empty for a lightweight tag', value: '' },
       { name: 'sign', label: 'Sign tag with GPG (-s)', type: 'checkbox', value: s.prefs.signTagsDefault },
       { name: 'push', label: 'Push tag to remote after creating', type: 'checkbox', value: false },
       { name: 'force', label: 'Force overwrite existing tag', type: 'checkbox', value: false },
     ],
-    onSubmit: async (v) => {
-      const annotated = Boolean(String(v.message).trim() || v.sign);
-      await s.git(a.repoPath, 'createTag', { name: String(v.name), target: target ?? 'HEAD', message: String(v.message).trim() || undefined, annotated, sign: Boolean(v.sign), force: Boolean(v.force) });
-      if (v.push) {
-        try { await s.git(a.repoPath, 'pushTags', {}); } catch { /* individual toast shown */ }
-      }
-      s.toast('success', 'Tag created', String(v.name));
-    },
+    onSubmit: async () => { /* create after the form closes so we can report the resulting tag */ },
   }).catch(() => null);
+  if (!values) return;
+  const name = String(values.name).trim();
+  const annotated = Boolean(String(values.message).trim() || values.sign);
+  await s.git(a.repoPath, 'createTag', {
+    name,
+    target: String(values.target).trim() || target || 'HEAD',
+    message: String(values.message).trim() || undefined,
+    annotated,
+    sign: Boolean(values.sign),
+    force: Boolean(values.force),
+  });
+  if (values.push) {
+    try { await s.git(a.repoPath, 'pushTag', { name }, { silent: true }); } catch { /* individual toast shown */ }
+  }
+  s.toast('success', 'Tag created', name);
 }
 
 export async function deleteTagAction(name: string, remote?: string): Promise<void> {
@@ -1051,6 +1085,438 @@ export async function deleteTagAction(name: string, remote?: string): Promise<vo
     onConfirm: async () => { await s.git(a.repoPath, 'deleteTag', { name, remote }); s.toast('success', 'Tag deleted', name); },
   });
   void ok;
+}
+
+// ---------- Daily Git commands (status, switch, restore, history inspection) ----------
+
+export async function gitStatusAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  try {
+    const res = await window.atlas.git.invoke(a.repoPath, 'getStatus', undefined);
+    const snap = s.repoStates[a.repoPath] ?? a.snap;
+    const lines = [
+      '$ git status --short --branch',
+      res.output || '(clean working tree)',
+      '',
+      `Branch: ${snap.head.branch ?? (snap.head.type === 'detached' ? `detached @ ${shortSha(snap.head.sha)}` : 'unborn')}`,
+      `Upstream: ${snap.head.upstream ?? '(none)'} · ahead ${snap.ahead} · behind ${snap.behind}`,
+      `Working tree: ${res.clean ? 'clean' : `${snap.files.length} changed path(s)`}`,
+      snap.operation.kind ? `Operation in progress: ${snap.operation.kind}` : '',
+    ].filter((line, index, all) => !(line === '' && all[index - 1] === '' && all[index + 1] === ''));
+    showInfoModal(`Git status — ${snap.name}`, lines.join('\n'));
+  } catch (err) {
+    s.toast('error', 'Could not read Git status', (err as { message?: string }).message ?? String(err));
+  }
+}
+
+export function openDiffAction(source: 'worktree' | 'staged'): void {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const changed = a.snap.files.filter((file) => source === 'staged' ? file.staged : file.unstaged || file.kind === 'untracked');
+  if (changed.length === 0) {
+    s.toast('info', source === 'staged' ? 'Nothing staged' : 'No working changes', source === 'staged' ? 'Stage a file to inspect its staged diff.' : 'The working tree is clean.');
+    return;
+  }
+  s.openDiff(a.repoPath, { type: source }, { label: source === 'staged' ? 'Staged changes' : 'Working changes' });
+}
+
+export async function compareRefsAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const values = await s.openForm({
+    title: 'Compare Refs (git diff)', submitLabel: 'Compare', size: 'sm',
+    description: 'Shows the commits and file diff reachable from “to” that are not reachable from “from”. Branches, tags and commit SHAs are accepted.',
+    fields: [
+      { name: 'from', label: 'From (base)', value: a.snap.head.upstream || a.snap.head.branch || 'HEAD', required: true, placeholder: 'main' },
+      { name: 'to', label: 'To (compare)', value: a.snap.head.branch || 'HEAD', required: true, placeholder: 'feature/my-change' },
+    ],
+    onSubmit: async () => { /* open after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  s.openDiff(a.repoPath, { type: 'range', from: String(values.from).trim(), to: String(values.to).trim() }, { label: `Diff ${String(values.from).trim()}..${String(values.to).trim()}` });
+}
+
+export async function switchBranchAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const branches = a.snap.branches.filter((branch) => !branch.isCurrent);
+  if (branches.length === 0) {
+    s.toast('info', 'No other branches', 'Create a branch first, then use Switch to move between branches.');
+    return;
+  }
+  const values = await s.openForm({
+    title: 'Switch Branch (git switch)', submitLabel: 'Switch branch', size: 'sm',
+    description: 'Uses git switch under the hood. If you have uncommitted changes, AtlasGit asks whether to bring, leave or discard them before switching.',
+    fields: [{
+      name: 'branch', label: 'Branch', type: 'select', required: true,
+      options: [
+        ...branches.filter((b) => !b.isRemote).map((b) => ({ label: `Local · ${b.name}${b.upstream ? ` → ${b.upstream}` : ''}`, value: `local:${b.name}` })),
+        ...branches.filter((b) => b.isRemote).map((b) => ({ label: `Remote · ${b.name} (create local tracking branch)`, value: `remote:${b.name}` })),
+      ],
+    }],
+    onSubmit: async () => { /* switch after the form closes so the dirty-tree chooser can open */ },
+  }).catch(() => null);
+  if (!values) return;
+  const value = String(values.branch);
+  const remote = value.startsWith('remote:');
+  await checkoutBranchAction(value.slice(remote ? 7 : 6), remote);
+}
+
+export async function restorePathsAction(presetPaths?: string[], presetSource?: string): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const defaultPaths = presetPaths?.length
+    ? presetPaths
+    : a.snap.files.filter((file) => file.kind !== 'untracked' && !file.conflicted).map((file) => file.path);
+  const values = await s.openForm({
+    title: presetSource ? `Restore Files from ${shortSha(presetSource)}` : 'Restore Files (git restore)', submitLabel: 'Restore', danger: true, size: 'md',
+    description: 'Restores tracked paths from a commit/tag/branch. This can overwrite local edits; untracked and conflicted files are intentionally not prefilled.',
+    fields: [
+      {
+        name: 'paths', label: 'Repository-relative paths (one per line)', type: 'textarea', rows: 5,
+        value: defaultPaths.join('\n'), required: true, wide: true,
+        hint: 'Only tracked files. Paths must stay inside this repository.',
+      },
+      { name: 'source', label: 'Restore from (commit, tag, branch)', value: presetSource ?? 'HEAD', required: true, placeholder: 'HEAD' },
+      {
+        name: 'mode', label: 'Restore target', type: 'select', value: 'worktree',
+        options: [
+          { label: 'Working tree — discard unstaged changes', value: 'worktree' },
+          { label: 'Staged/index — unstage these paths', value: 'staged' },
+          { label: 'Both — reset index and working tree', value: 'both' },
+        ],
+      },
+    ],
+    validate: (v) => String(v.paths).split(/\r?\n/).map((p) => p.trim()).filter(Boolean).length === 0 ? 'Enter at least one repository-relative path.' : null,
+    onSubmit: async () => { /* restore after the form closes so the confirmation can open */ },
+  }).catch(() => null);
+  if (!values) return;
+  const paths = String(values.paths).split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const source = String(values.source).trim() || 'HEAD';
+  const mode = String(values.mode) as 'worktree' | 'staged' | 'both';
+  const run = async (): Promise<void> => {
+    await s.git(a.repoPath, 'restore', { paths, source, mode });
+    s.toast('success', 'Files restored', `${paths.length === 1 ? paths[0] : `${paths.length} files`} from ${shortSha(source) === source ? source : shortSha(source)}`);
+  };
+  if (mode === 'staged') { await run(); return; }
+  const ok = await s.confirmDialog({
+    title: `Overwrite ${paths.length === 1 ? paths[0] : `${paths.length} files`} from ${source}?`, danger: true, confirmLabel: 'Restore files',
+    message: mode === 'both' ? 'Restores the index and working tree from the selected commit. Uncommitted changes in these paths are discarded.' : 'Discards uncommitted changes in these paths by restoring them from the selected commit.',
+    details: ['Use git stash first if you want to keep those edits.'], onConfirm: run,
+  });
+  void ok;
+}
+
+export async function resetToAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const presetTarget = selectedCommitSha() ?? 'HEAD';
+  const values = await s.openForm({
+    title: 'Reset Current Branch', submitLabel: 'Continue', danger: true, size: 'sm',
+    description: 'Moves the current branch to a commit. Soft keeps changes staged, Mixed keeps them unstaged, Hard discards them.',
+    fields: [
+      { name: 'target', label: 'Target commit, branch or tag', value: presetTarget, required: true, placeholder: 'HEAD~1' },
+      {
+        name: 'mode', label: 'Reset mode', type: 'select', value: 'mixed',
+        options: [
+          { label: 'Soft — move branch, keep changes staged', value: 'soft' },
+          { label: 'Mixed — move branch, keep changes unstaged', value: 'mixed' },
+          { label: 'Hard — discard index and working changes', value: 'hard' },
+        ],
+      },
+    ],
+    onSubmit: async () => { /* reset after the form closes so the hard-reset warning can open */ },
+  }).catch(() => null);
+  if (values) await resetAction(String(values.target).trim(), a.snap.head.branch, String(values.mode) as 'soft' | 'mixed' | 'hard');
+}
+
+export async function revertCommitPickerAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  let graph: Awaited<ReturnType<typeof window.atlas.git.invoke<'getGraph'>>> | null = null;
+  try { graph = await window.atlas.git.invoke(a.repoPath, 'getGraph', { limit: 50 }); } catch { /* toast shown */ }
+  if (!graph || graph.commits.length === 0) {
+    if (!graph) s.toast('error', 'Could not load commits');
+    return;
+  }
+  const selected = selectedCommitSha();
+  const values = await s.openForm({
+    title: 'Revert a Commit', submitLabel: 'Revert commit', size: 'md',
+    description: 'Creates a new commit that applies the inverse of the selected commit. A merge commit asks for its mainline parent.',
+    fields: [{
+      name: 'sha', label: 'Commit to revert', type: 'select', required: true,
+      value: graph.commits.some((c) => c.sha === selected) ? selected : graph.commits[0].sha,
+      options: graph.commits.map((c) => ({ value: c.sha, label: `${shortSha(c.sha)} · ${c.subject}${c.parents.length > 1 ? ' · merge' : ''}` })),
+    }],
+    onSubmit: async () => { /* revert after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  const commit = graph.commits.find((c) => c.sha === String(values.sha));
+  if (commit) await revertCommitAction(commit.sha, commit.parents.length > 1);
+}
+
+export async function cherryPickPickerAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const selected = selectedCommitSha();
+  const values = await s.openForm({
+    title: 'Cherry-pick Commits (git cherry-pick)', submitLabel: 'Cherry-pick', size: 'md',
+    description: 'Replays the listed commits onto the current branch in order. Each entry can be a commit SHA, branch, tag or range; separate them with spaces, commas or new lines.',
+    fields: [{
+      name: 'commits', label: 'Commits, oldest first', type: 'textarea', rows: 3, required: true, wide: true,
+      value: selected ?? '', placeholder: 'abc1234 feature~2..feature',
+      hint: 'A conflict pauses the cherry-pick; resolve it and choose Continue or Abort in the in-progress operation banner.',
+    }],
+    validate: (v) => parseCommitRefs(String(v.commits)).length === 0 ? 'Enter at least one commit, branch, tag or range.' : null,
+    onSubmit: async () => { /* cherry-pick after the form closes */ },
+  }).catch(() => null);
+  if (values) await cherryPickAction(parseCommitRefs(String(values.commits)));
+}
+
+export async function cherryAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const branches = a.snap.branches;
+  if (branches.length === 0) {
+    s.toast('info', 'No branches to compare', 'git cherry compares the patch identities of commits on two branches.');
+    return;
+  }
+  const current = a.snap.head.branch;
+  const upstreamDefault = branches.find((b) => b.name !== current)?.name ?? branches[0].name;
+  const headDefault = current ?? 'HEAD';
+  const values = await s.openForm({
+    title: 'Git Cherry — Find Unapplied Commits', submitLabel: 'Compare', size: 'md',
+    description: 'Lists commits on “head” that have no patch-equivalent commit in “upstream”. This compares patch identities; it is different from cherry-pick, which copies commits.',
+    fields: [
+      { name: 'upstream', label: 'Upstream (comparison base)', type: 'select', required: true, value: upstreamDefault, options: branches.map((b) => ({ value: b.name, label: `${b.name}${b.isRemote ? ' (remote)' : ''}` })) },
+      { name: 'head', label: 'Head (commits to inspect)', type: 'select', required: true, value: headDefault, options: [{ value: 'HEAD', label: `HEAD${current ? ` (${current})` : ''}` }, ...branches.map((b) => ({ value: b.name, label: b.name }))] },
+    ],
+    onSubmit: async () => { /* fetch after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  try {
+    const res = await window.atlas.git.invoke(a.repoPath, 'cherry', { upstream: String(values.upstream), head: String(values.head) });
+    const lines = res.entries.length === 0
+      ? ['No commits differ by patch identity between these refs.']
+      : [
+        ...res.entries.map((entry: GitCherryEntry) => `${entry.sign} ${shortSha(entry.sha)} ${entry.subject}`),
+        '',
+        'Legend: + has no equivalent in upstream · - already has an equivalent in upstream',
+      ];
+    showInfoModal(`Git cherry — ${res.head} against ${res.upstream}`, lines.join('\n'));
+  } catch (err) {
+    s.toast('error', 'Git cherry failed', (err as { message?: string }).message ?? String(err));
+  }
+}
+
+export async function createReleaseAction(targetRef?: string): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const target = targetRef || selectedCommitSha() || a.snap.head.sha || 'HEAD';
+  let notesResult: { target: string; targetRef: string; previousTag?: string; notes: string };
+  try {
+    notesResult = await window.atlas.git.invoke(a.repoPath, 'getReleaseNotes', { target });
+  } catch (err) {
+    s.toast('error', 'Could not prepare release notes', (err as { message?: string }).message ?? String(err));
+    return;
+  }
+  const suggestion = suggestReleaseTag(a.snap.tags.map((tag) => tag.name));
+  const link = repoWebLinkFromRemotes(a.snap.remotes);
+  const scope = prScopeFromRemotes(a.snap.remotes);
+  const releaseKinds = new Set(['github', 'github-enterprise', 'gitlab', 'gitlab-self-managed']);
+  const providers = s.providers.filter((provider: ProviderConfig) => provider.connected && releaseKinds.has(provider.kind) && providerMatchesLink(provider, link));
+  const repoFullName = scope?.repoFullName ?? '';
+  const remote = a.snap.remotes.find((rem) => {
+    const parsed = prScopeFromRemoteUrl(rem.fetchUrl);
+    return Boolean(scope && parsed && parsed.repoFullName.toLowerCase() === scope.repoFullName.toLowerCase());
+  }) ?? a.snap.remotes[0];
+  const publishOptions = [
+    { value: '', label: 'Local only — tag and release notes' },
+    ...(repoFullName ? providers.map((provider) => ({ value: provider.id, label: `Publish with ${provider.label}` })) : []),
+  ];
+  const defaultTag = suggestion.name;
+  const defaultNotes = notesResult.notes.trim() || `- Release ${defaultTag}`;
+  const values = await s.openForm({
+    title: targetRef ? `Create Release from ${shortSha(targetRef)}` : 'Create Release', submitLabel: 'Create release', size: 'lg',
+    description: `Creates an annotated tag at the selected commit and prepares Markdown release notes${suggestion.latest ? ` from commits after ${suggestion.latest}` : ' from the repository history'}. Choose a connected GitHub/GitLab integration to publish the release.`,
+    fields: [
+      { name: 'tagName', label: 'Release tag', value: defaultTag, required: true, placeholder: 'v1.2.0' },
+      { name: 'target', label: 'Target commit, branch or tag', value: target, required: true, hint: 'This is the commit the tag and release point at.' },
+      { name: 'title', label: 'Release title', value: defaultTag, required: true, placeholder: 'v1.0.0 — What changed' },
+      { name: 'notes', label: 'Release notes (Markdown)', type: 'textarea', rows: 8, value: defaultNotes, wide: true },
+      { name: 'createLocal', label: 'Create annotated tag locally', type: 'checkbox', value: true, hint: 'Existing tags are kept unchanged. Enable Force overwrite on the Create Tag dialog if you need to move a tag.' },
+      { name: 'pushRemote', label: remote ? `Push the tag to remote “${remote.name}” after creating it` : 'Push the tag to a remote after creating it', type: 'checkbox', value: false },
+      { name: 'publishTo', label: 'Publish to', type: 'select', value: '', options: publishOptions, hint: scope ? `Detected repository: ${scope.repoFullName}${link ? ` · ${link.host}` : ''}` : 'No hosting repository was detected from the remotes; the release stays local.' },
+      { name: 'draft', label: 'Draft release on the host', type: 'checkbox', value: false },
+      { name: 'prerelease', label: 'Mark as pre-release', type: 'checkbox', value: false },
+    ],
+    validate: (v) => {
+      const tag = String(v.tagName).trim();
+      if (!tag) return 'Enter a release tag.';
+      const publish = String(v.publishTo);
+      if (!publish && !v.createLocal) return 'Enable “Create annotated tag locally” or choose a release integration to publish.';
+      if (v.pushRemote && !v.createLocal && !a.snap.tags.some((item) => item.name === tag)) return 'Create the tag locally before pushing it, or turn off “Push the tag”.';
+      return null;
+    },
+    onSubmit: async (v) => {
+      const tagName = String(v.tagName).trim();
+      const resolvedTarget = String(v.target).trim() || target;
+      const title = String(v.title).trim() || tagName;
+      const notes = String(v.notes);
+      const publishId = String(v.publishTo);
+      const tagExists = a.snap.tags.some((item) => item.name === tagName);
+      if (v.createLocal && !tagExists) {
+        await s.git(a.repoPath, 'createTag', {
+          name: tagName, target: resolvedTarget, message: notes.trim() || tagName, annotated: true,
+        });
+      }
+      if (v.pushRemote) {
+        if (!remote) throw new Error('No remote is configured for this repository. Add a remote before pushing the tag.');
+        await s.git(a.repoPath, 'pushTag', { name: tagName, remote: remote.name }, { silent: true });
+      }
+      if (publishId) {
+        if (!repoFullName) throw new Error('Could not determine the hosting repository name from this repository’s remotes.');
+        await window.atlas.providers.invoke('saveRelease', {
+          id: publishId, repoFullName, tagName, targetCommitish: resolvedTarget,
+          name: title, body: notes, draft: Boolean(v.draft), prerelease: Boolean(v.prerelease),
+        });
+      }
+      const where = publishId ? `Published with ${providers.find((provider) => provider.id === publishId)?.label ?? 'integration'}` : 'Local release tag';
+      s.toast('success', publishId ? 'Release published' : 'Release tag created', `${tagName} · ${where}`);
+    },
+  }).catch(() => null);
+  void values;
+}
+
+export async function showCommitAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const values = await s.openForm({
+    title: 'Show Commit (git show)', submitLabel: 'Show commit', size: 'sm',
+    description: 'Shows the commit metadata, file summary and patch exactly as Git renders them.',
+    fields: [{ name: 'ref', label: 'Commit, tag or branch', value: selectedCommitSha() ?? 'HEAD', required: true, placeholder: 'HEAD' }],
+    onSubmit: async () => { /* fetch after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  try {
+    const res = await window.atlas.git.invoke(a.repoPath, 'gitShow', { ref: String(values.ref).trim() });
+    showInfoModal(`git show ${shortSha(res.sha)}${res.truncated ? ' (truncated)' : ''}`, res.output || '(no output)');
+  } catch (err) {
+    s.toast('error', 'git show failed', (err as { message?: string }).message ?? String(err));
+  }
+}
+
+export async function shortlogAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const values = await s.openForm({
+    title: 'Git Shortlog — Contributors by Commit Count', submitLabel: 'Show shortlog', size: 'sm',
+    description: 'Summarizes commit counts per author. Choose all refs or inspect one branch, tag or revision.',
+    fields: [
+      { name: 'target', label: 'Revision', value: 'HEAD', placeholder: 'HEAD, main, v1.0.0' },
+      { name: 'all', label: 'Include all branches and tags (--all)', type: 'checkbox', value: false },
+    ],
+    onSubmit: async () => { /* fetch after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  try {
+    const res = await window.atlas.git.invoke(a.repoPath, 'shortlog', { target: String(values.target).trim() || 'HEAD', all: Boolean(values.all) });
+    showInfoModal('Git shortlog', res.output || 'No commits found for this revision.');
+  } catch (err) {
+    s.toast('error', 'git shortlog failed', (err as { message?: string }).message ?? String(err));
+  }
+}
+
+export async function blameFileAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  const values = await s.openForm({
+    title: 'Blame File (git blame)', submitLabel: 'Open blame', size: 'sm',
+    description: 'Shows who last changed each line of a tracked file. The file must exist in the selected commit.',
+    fields: [{
+      name: 'path', label: 'Repository-relative file path', required: true,
+      value: a.snap.files.find((file) => file.kind !== 'untracked')?.path ?? '',
+      placeholder: 'src/main.ts',
+    }],
+    onSubmit: async () => { /* open after the form closes */ },
+  }).catch(() => null);
+  if (values) s.openBlame(a.repoPath, String(values.path).trim());
+}
+
+export async function reflogAction(): Promise<void> {
+  const a = requireRepo();
+  if (!a) return;
+  const s = useApp.getState();
+  let entries: Awaited<ReturnType<typeof window.atlas.git.invoke<'getReflog'>>>;
+  try { entries = await window.atlas.git.invoke(a.repoPath, 'getReflog', { limit: 100 }); } catch (err) {
+    s.toast('error', 'Could not read reflog', (err as { message?: string }).message ?? String(err));
+    return;
+  }
+  if (entries.length === 0) {
+    s.toast('info', 'Reflog is empty', 'This repository has no recorded HEAD movements.');
+    return;
+  }
+  const values = await s.openForm({
+    title: 'Reflog — Recent HEAD Movements', submitLabel: 'Run action', size: 'lg',
+    description: 'Pick a reflog entry, then inspect it, open its diff, copy its SHA, check it out, or reset the current branch to it.',
+    fields: [
+      {
+        name: 'entry', label: 'Reflog entry', type: 'select', required: true, value: '0',
+        options: entries.map((entry) => ({
+          value: String(entry.index),
+          label: `${entry.selector} · ${entry.action}${entry.message ? `: ${entry.message}` : ''} · ${shortSha(entry.sha)}`,
+        })),
+      },
+      {
+        name: 'action', label: 'Action', type: 'select', required: true, value: 'inspect',
+        options: [
+          { value: 'inspect', label: 'Inspect with git show' },
+          { value: 'diff', label: 'Open this commit diff' },
+          { value: 'checkout', label: 'Check out this commit (detached HEAD)' },
+          { value: 'reset', label: 'Reset the current branch to this commit…' },
+          { value: 'copy', label: 'Copy the commit SHA' },
+        ],
+      },
+    ],
+    onSubmit: async () => { /* act after the form closes */ },
+  }).catch(() => null);
+  if (!values) return;
+  const entry = entries.find((item) => String(item.index) === String(values.entry));
+  if (!entry) return;
+  if (values.action === 'inspect') {
+    try {
+      const res = await window.atlas.git.invoke(a.repoPath, 'gitShow', { ref: entry.sha });
+      showInfoModal(`Reflog ${entry.selector} · ${shortSha(entry.sha)}`, res.output || '(no output)');
+    } catch (err) { s.toast('error', 'Could not inspect reflog entry', (err as { message?: string }).message ?? String(err)); }
+  } else if (values.action === 'diff') {
+    s.openDiff(a.repoPath, { type: 'commit', sha: entry.sha }, { label: `Reflog ${entry.selector}` });
+  } else if (values.action === 'checkout') {
+    await checkoutBranchAction(entry.sha);
+  } else if (values.action === 'reset') {
+    await resetAction(entry.sha, a.snap.head.branch);
+  } else if (values.action === 'copy') {
+    await window.atlas.app.clipboardWrite(entry.sha);
+    s.toast('success', 'Commit SHA copied', entry.sha);
+  }
+}
+
+export function gitConfigAction(tab: 'config' | 'aliases' = 'config'): void {
+  if (!requireRepo()) return;
+  useApp.getState().openCustomModal('git-config', { tab });
 }
 
 // ---------- Remotes / worktrees / patches / bisect ----------
@@ -1254,8 +1720,8 @@ export async function runMaintenanceAction(action: 'gc' | 'fsck'): Promise<void>
   };
   if (action === 'gc') {
     const ok = await s.confirmDialog({
-      title: 'Run Git maintenance (git gc --auto)?', confirmLabel: 'Run git gc',
-      message: 'Asks Git to pack loose objects and clean up safely when needed. It never changes your files, branches or commit history.',
+      title: 'Run Git garbage collection (git gc)?', confirmLabel: 'Run git gc',
+      message: 'Packs loose objects and runs a full safe Git garbage collection. It never changes your files, branches or commit history.',
       onConfirm: run,
     });
     void ok;

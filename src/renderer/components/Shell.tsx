@@ -13,13 +13,18 @@ import {
   Command,
   Copy,
   ExternalLink,
+  FileDiff,
   FilePlus2,
   FolderGit2,
   FolderOpen,
   FolderSearch,
   GitBranch,
+  GitCompare,
+  GitCompareArrows,
   GitCommitHorizontal,
+  GitMerge,
   GitPullRequest,
+  History,
   Heart,
   Info,
   Layers,
@@ -40,6 +45,8 @@ import {
   Sparkles,
   SquareTerminal,
   Redo2,
+  Rocket,
+  RotateCcw,
   Undo2,
   Users,
   X,
@@ -51,13 +58,36 @@ import {
   RefreshCw,
   CircleHelp,
   Check,
+  Settings2,
+  SlidersHorizontal,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../store';
 import {
   activeRepo,
+  blameFileAction,
+  bisectFlow,
+  cherryAction,
+  cherryPickPickerAction,
+  compareRefsAction,
+  createReleaseAction,
+  createTagAction,
+  gitConfigAction,
+  gitStatusAction,
+  openDiffAction,
+  openInteractiveRebase,
+  openRebaseWizard,
   openPullRequestsForRepo,
   redoActive,
+  reflogAction,
   refreshActiveRepo,
+  resetToAction,
+  restorePathsAction,
+  revertCommitPickerAction,
+  runMaintenanceAction,
+  shortlogAction,
+  showCommitAction,
+  switchBranchAction,
   undoActive,
 } from '../actions';
 import { repoWebLinkFromRemotes } from '../../shared/repoUrl';
@@ -118,6 +148,8 @@ export function TitleBar() {
   const undo = a ? s.undoStates[a.repoPath] : undefined;
   const shortcuts = s.prefs.shortcuts ?? {};
   const webLink = a ? repoWebLinkFromRemotes(a.snap.remotes) : null;
+  const selection = s.selections[s.activeTabId];
+  const selectedCommit = selection?.kind === 'commit' ? selection.sha : undefined;
   const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
   const activeTabPinned = Boolean(activeTab?.pinned) || activeTab?.kind === 'start';
   const repoTabCount = s.tabs.filter((tab) => tab.kind === 'repo' && !tab.pinned).length;
@@ -230,6 +262,36 @@ export function TitleBar() {
     { label: t('Preferences…'), icon: <Settings size={14} />, action: () => s.setPreferencesOpen(true, 'General') },
   ];
 
+  const gitItems: MenuEntry[] = [
+    { label: 'Status (git status)', icon: <Activity size={14} />, disabled: !a, action: () => gitStatusAction() },
+    { label: 'Working Tree Diff (git diff)', icon: <FileDiff size={14} />, disabled: !a, action: () => openDiffAction('worktree') },
+    { label: 'Staged Diff (git diff --cached)', icon: <FileDiff size={14} />, disabled: !a, action: () => openDiffAction('staged') },
+    { label: 'Compare Refs / Branches (git diff)…', icon: <GitCompareArrows size={14} />, disabled: !a, action: () => compareRefsAction() },
+    { sep: true },
+    { label: 'Switch Branch (git switch)…', icon: <GitBranch size={14} />, disabled: !a, action: () => switchBranchAction() },
+    { label: 'Restore Files (git restore)…', icon: <RotateCcw size={14} />, disabled: !a, action: () => restorePathsAction() },
+    { label: 'Reset Current Branch (git reset)…', icon: <GitCommitHorizontal size={14} />, danger: true, disabled: !a, action: () => resetToAction() },
+    { label: 'Revert a Commit (git revert)…', icon: <Undo2 size={14} />, disabled: !a, action: () => revertCommitPickerAction() },
+    { sep: true },
+    { label: 'Cherry-pick Commits (git cherry-pick)…', icon: <GitCommitHorizontal size={14} />, disabled: !a, action: () => cherryPickPickerAction() },
+    { label: 'Git Cherry — Find Unapplied Commits…', icon: <GitCompare size={14} />, disabled: !a, action: () => cherryAction() },
+    { label: 'Rebase Current Branch (git rebase)…', icon: <GitMerge size={14} />, disabled: !a, action: () => openRebaseWizard() },
+    { label: 'Interactive Rebase — Reword, Squash, Reorder…', icon: <SlidersHorizontal size={14} />, disabled: !a, action: () => openInteractiveRebase('HEAD~1') },
+    { sep: true },
+    { label: selectedCommit ? `Create Tag at ${selectedCommit.slice(0, 7)} (git tag)…` : 'Create Tag (git tag)…', icon: <Tag size={14} />, disabled: !a, action: () => { void createTagAction(selectedCommit); } },
+    { label: selectedCommit ? `Create Release from ${selectedCommit.slice(0, 7)}…` : 'Create Release (tag + notes)…', icon: <Rocket size={14} />, disabled: !a, action: () => { void createReleaseAction(selectedCommit); } },
+    { sep: true },
+    { label: 'Show Commit (git show)…', icon: <Info size={14} />, disabled: !a, action: () => showCommitAction() },
+    { label: 'Blame File (git blame)…', icon: <Search size={14} />, disabled: !a, action: () => blameFileAction() },
+    { label: 'Reflog (git reflog)…', icon: <History size={14} />, disabled: !a, action: () => reflogAction() },
+    { label: 'Shortlog — Contributors by Commit Count…', icon: <Users size={14} />, disabled: !a, action: () => shortlogAction() },
+    { label: 'Git Bisect — Find the Commit That Broke It…', icon: <Search size={14} />, disabled: !a, action: () => bisectFlow() },
+    { sep: true },
+    { label: 'Git Config (local / global)…', icon: <Settings2 size={14} />, disabled: !a, action: () => gitConfigAction('config') },
+    { label: 'Git Aliases…', icon: <SquareTerminal size={14} />, disabled: !a, action: () => gitConfigAction('aliases') },
+    { label: 'Git Garbage Collection (git gc)…', icon: <RefreshCw size={14} />, disabled: !a, action: () => { void runMaintenanceAction('gc'); } },
+  ];
+
   const helpItems: MenuEntry[] = [
     { label: t('Sponsor AtlasGit…'), icon: <Heart size={14} />, action: () => openSponsorLink((message) => s.toast('error', 'Could not open GitHub Sponsors', message)) },
     { sep: true },
@@ -245,7 +307,7 @@ export function TitleBar() {
   ];
 
   const menus: { name: string; items: MenuEntry[] }[] = [
-    { name: 'File', items: fileItems }, { name: 'Edit', items: editItems }, { name: 'View', items: viewItems }, { name: 'Help', items: helpItems },
+    { name: 'File', items: fileItems }, { name: 'Edit', items: editItems }, { name: 'View', items: viewItems }, { name: 'Git', items: gitItems }, { name: 'Help', items: helpItems },
   ];
 
   return (

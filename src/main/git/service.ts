@@ -23,11 +23,12 @@ import {
   fetchRemote, mergeBranch, pruneRemotes, pullBranch, pushBranch, rebaseBranch, removeRemote, renameBranch, renameRemote,
   resetTo, resolveCommit, revertCommit, setRemoteUrl, setUpstream, skipOperation,
 } from './branching';
-import { stashApply, stashBranch, stashDrop, stashPush, createTag, deleteTag, pushTags } from './stash-tags';
+import { stashApply, stashBranch, stashDrop, stashPush, createTag, deleteTag, pushTag, pushTags } from './stash-tags';
 import {
-  addNote, addWorktree, applyPatch, bisectAction, createHook, createPatch, getBisectState, getConfig, getHooks, getNote,
-  getBisectState as readBisectState, lfsAction, lockWorktree, pruneWorktrees, removeNote, removeWorktree, setConfig,
-  submoduleAction,
+  addNote, addWorktree, applyPatch, bisectAction, createHook, createPatch, getBisectState, getCherry, getConfig,
+  getGitStatus, getHooks, getNote, getReleaseNotes, getShortlog, getShow, getBisectState as readBisectState,
+  lfsAction, lockWorktree, pruneWorktrees, removeNote, removeWorktree, restorePaths, setConfig, submoduleAction,
+  unsetConfig,
 } from './advanced';
 import { cleanupRebasePlan, getInteractiveRebasePlan, runInteractiveRebase } from './rebase';
 import {
@@ -454,6 +455,9 @@ export class GitService {
       case 'getState': {
         return (await this.snapshot(repoPath)) as GitResult<C>;
       }
+      case 'getStatus': {
+        return (await getGitStatus(this.runner, repoPath)) as GitResult<C>;
+      }
       case 'getGraph': {
         const snap = await this.snapshot(repoPath);
         const v = await validateRepo(this.runner, snap.path);
@@ -469,6 +473,22 @@ export class GitService {
       case 'getCommitDetails': {
         const a = args as GitCallMap['getCommitDetails']['args'];
         return (await getCommitDetails(this.runner, repoPath, a.sha)) as GitResult<C>;
+      }
+      case 'gitShow': {
+        const a = args as GitCallMap['gitShow']['args'];
+        return (await getShow(this.runner, repoPath, a.ref)) as GitResult<C>;
+      }
+      case 'shortlog': {
+        const a = (args ?? {}) as GitCallMap['shortlog']['args'];
+        return (await getShortlog(this.runner, repoPath, a)) as GitResult<C>;
+      }
+      case 'cherry': {
+        const a = args as GitCallMap['cherry']['args'];
+        return (await getCherry(this.runner, repoPath, a)) as GitResult<C>;
+      }
+      case 'getReleaseNotes': {
+        const a = args as GitCallMap['getReleaseNotes']['args'];
+        return (await getReleaseNotes(this.runner, repoPath, a.target)) as GitResult<C>;
       }
       case 'getDiff': {
         const a = args as GitCallMap['getDiff']['args'];
@@ -580,7 +600,8 @@ export class GitService {
         this.deps.store.setKv(key, JSON.stringify(pinned));
         return (await this.refresh(repoPath, 'pin-branch')) as GitResult<C>;
       }
-      case 'checkout': {
+      case 'checkout':
+      case 'switch': {
         const a = args as GitCallMap['checkout']['args'];
         const snap = await this.mutate(repoPath, `Checkout ${a.target}`, 'checkout', 'hard', async () => checkout(this.runner, repoPath, a.target, a));
         return snap as GitResult<C>;
@@ -613,6 +634,12 @@ export class GitService {
       case 'reset': {
         const a = args as ResetOptions;
         const snap = await this.mutate(repoPath, `Reset (${a.mode}) to ${a.target.slice(0, 7)}`, 'reset', 'hard', async () => resetTo(this.runner, repoPath, a));
+        return snap as GitResult<C>;
+      }
+      case 'restore': {
+        const a = args as GitCallMap['restore']['args'];
+        const label = a.paths.length === 1 ? `Restore ${a.paths[0]} (${a.mode})` : `Restore ${a.paths.length} files (${a.mode})`;
+        const snap = await this.mutate(repoPath, label, 'restore', 'hard', async () => restorePaths(this.runner, repoPath, a));
         return snap as GitResult<C>;
       }
       case 'abortOperation': {
@@ -674,6 +701,11 @@ export class GitService {
         const a = args as GitCallMap['pushTags']['args'];
         await pushTags(this.runner, repoPath, a.remote);
         return (await this.refresh(repoPath, 'push-tags')) as GitResult<C>;
+      }
+      case 'pushTag': {
+        const a = args as GitCallMap['pushTag']['args'];
+        await pushTag(this.runner, repoPath, a.name, a.remote);
+        return (await this.refresh(repoPath, 'push-tag')) as GitResult<C>;
       }
       case 'addRemote': {
         const a = args as RemoteOptions;
@@ -832,6 +864,12 @@ export class GitService {
         if (a.scope === 'global') return undefined as GitResult<C>;
         return (await this.refresh(repoPath, 'config')) as GitResult<C>;
       }
+      case 'unsetConfig': {
+        const a = args as GitCallMap['unsetConfig']['args'];
+        await unsetConfig(this.runner, a.scope === 'local' ? repoPath : null, a.scope, a.key);
+        if (a.scope === 'global') return undefined as GitResult<C>;
+        return (await this.refresh(repoPath, 'config')) as GitResult<C>;
+      }
       case 'undo': {
         const res = await this.undo.undo(repoPath);
         const snap = await this.refresh(repoPath, 'undo');
@@ -863,6 +901,17 @@ export class GitService {
       case 'createPatch': {
         const a = args as GitCallMap['createPatch']['args'];
         return (await createPatch(this.runner, repoPath, a.target, a.outputPath)) as GitResult<C>;
+      }
+      case 'runMaintenance': {
+        const a = args as GitCallMap['runMaintenance']['args'];
+        const v = await validateRepo(this.runner, repoPath);
+        let res;
+        if (a.action === 'gc') res = await this.runner.run(v.path, ['gc', '--quiet'], { timeoutMs: 300000 });
+        else if (a.action === 'fsck') res = await this.runner.run(v.path, ['fsck', '--no-progress', '--no-dangling'], { timeoutMs: 300000 });
+        else throw new Error(`Unknown maintenance action: ${String(a.action)}`);
+        const output = (res.stdout + res.stderr).trim() || 'Completed without warnings.';
+        const snapshot = await this.refresh(repoPath, 'maintenance');
+        return { output, snapshot } as GitResult<C>;
       }
       case 'applyPatch': {
         const a = args as GitCallMap['applyPatch']['args'];

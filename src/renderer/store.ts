@@ -93,7 +93,7 @@ export type DialogState =
   | { kind: 'choice'; spec: ChoiceDialogSpec; resolve: (v: string | null) => void };
 
 export interface CustomModalState {
-  name: 'clone' | 'init' | 'rebase' | 'composer' | 'pr-create' | 'pr-manage' | 'issue-create' | 'issue-edit' | 'issue-manage' | 'gitflow' | 'new-agent' | 'info' | 'ai-result' | 'provider-repos' | 'submodule-add' | 'folder-import';
+  name: 'clone' | 'init' | 'rebase' | 'composer' | 'pr-create' | 'pr-manage' | 'issue-create' | 'issue-edit' | 'issue-manage' | 'gitflow' | 'new-agent' | 'info' | 'ai-result' | 'provider-repos' | 'submodule-add' | 'folder-import' | 'git-config';
   data?: Record<string, unknown>;
 }
 

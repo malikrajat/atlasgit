@@ -77,7 +77,7 @@ Git's "rebase current onto X" is presented as **Revise on Top of Another Branch*
 | Terminal preferences | Terminal shell is honored for plain shells (and non-Windows agent shells); terminal font size, editor tab size/insert-spaces wired to the editor. New Preferences category **Editor & In-App Terminal**. |
 | Notifications | `Notification Position` preference (bottom-right/left, top-right/left) with CSS placement. |
 | Status bar | Optional **Radar summary** showing local WIP count, clickable to Radar. |
-| Repo menu / palette | Repository info (path, git dirs, Git version, object format, worktrees, config, remotes) and `git gc --auto` / `git fsck` maintenance commands with output. |
+| Repo menu / palette | Repository info (path, git dirs, Git version, object format, worktrees, config, remotes) and `git gc` / `git fsck` maintenance commands with output. Background maintenance still runs safe `git gc --auto`. |
 | Clone | Partial clone filters (`blob:none`, `tree:0`, `blob:limit=1m`) and `--recurse-submodules` option. |
 | Tags/commits/branches | Tag annotation editing, tag fast-forward/merge/rebase/revert, annotated tag context, compare branch with current, create PR from branch, drop commit, single-commit AI recompose. |
 | Lane map/diff | Branch-head jump, dirty/operation dot on repository tabs, diff word-wrap toggle. |

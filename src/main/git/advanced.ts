@@ -4,6 +4,7 @@ import type { BisectState, HookInfo } from '../../shared/types';
 import type { GitRunner } from './runner';
 import { validateRepo, type ValidatedRepo } from './repository';
 import { resolveCommit, validateBranchName } from './branching';
+import { resolveRepoPath } from './diff';
 
 const READ_ENV = { GIT_OPTIONAL_LOCKS: '0' };
 
@@ -280,8 +281,17 @@ export async function getConfig(runner: GitRunner, repoPath: string | null, scop
   return out;
 }
 
+function assertConfigKey(key: string): void {
+  const parts = key.split('.');
+  const simple = (part: string): boolean => /^[A-Za-z0-9-]+$/.test(part);
+  const middle = parts.slice(1, -1).every((part) => /^[A-Za-z0-9_-]+$/.test(part));
+  if (parts.length < 2 || !/^[A-Za-z][A-Za-z0-9-]*$/.test(parts[0]) || !simple(parts[parts.length - 1]) || !middle) {
+    throw new Error(`Invalid Git config key: ${key}`);
+  }
+}
+
 export async function setConfig(runner: GitRunner, repoPath: string | null, scope: 'local' | 'global', key: string, value: string): Promise<void> {
-  if (!/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(key)) throw new Error(`Invalid Git config key: ${key}`);
+  assertConfigKey(key);
   if (value.includes('\0')) throw new Error('Config value cannot contain NUL');
   let cwd = process.cwd();
   if (scope === 'local') {
@@ -289,6 +299,17 @@ export async function setConfig(runner: GitRunner, repoPath: string | null, scop
     cwd = v.path;
   }
   await runner.run(cwd, ['config', scope === 'global' ? '--global' : '--local', key, value]);
+}
+
+export async function unsetConfig(runner: GitRunner, repoPath: string | null, scope: 'local' | 'global', key: string): Promise<void> {
+  assertConfigKey(key);
+  let cwd = process.cwd();
+  if (scope === 'local') {
+    const v = await validateRepo(runner, repoPath ?? '');
+    cwd = v.path;
+  }
+  // Removing an already-absent key is a harmless no-op.
+  await runner.run(cwd, ['config', scope === 'global' ? '--global' : '--local', '--unset-all', key], { env: READ_ENV, allowExitCodes: [0, 1, 5] });
 }
 
 // ---------- Patches ----------
@@ -321,6 +342,117 @@ export async function createPatch(runner: GitRunner, repoPath: string, target: s
   if (!patch.trim()) throw new Error('Nothing to export as a patch');
   writeFileSync(outputPath, patch, 'utf8');
   return outputPath;
+}
+
+// ---------- Interactive Git commands ----------
+
+export async function getGitStatus(runner: GitRunner, repoPath: string): Promise<{ output: string; clean: boolean }> {
+  const v = await validateRepo(runner, repoPath);
+  const res = await runner.run(v.path, ['status', '--short', '--branch'], { env: READ_ENV });
+  const porcelain = await runner.run(v.path, ['status', '--porcelain'], { env: READ_ENV });
+  return { output: (res.stdout + res.stderr).trimEnd(), clean: porcelain.stdout.trim().length === 0 };
+}
+
+export async function restorePaths(
+  runner: GitRunner,
+  repoPath: string,
+  opts: { paths: string[]; source?: string; mode: 'worktree' | 'staged' | 'both' },
+): Promise<void> {
+  const v = await validateRepo(runner, repoPath);
+  const paths = opts.paths.map((p) => p.trim()).filter(Boolean);
+  if (!paths.length) throw new Error('Select at least one tracked file to restore');
+  for (const p of paths) {
+    if (isAbsolute(p) || p.startsWith('-')) throw new Error(`Invalid repository-relative path: ${p}`);
+    resolveRepoPath(v.path, p);
+  }
+  const args: string[] = ['restore'];
+  if (opts.mode === 'worktree') args.push('--worktree');
+  else if (opts.mode === 'staged') args.push('--staged');
+  else if (opts.mode === 'both') args.push('--staged', '--worktree');
+  else throw new Error(`Unknown restore mode: ${String(opts.mode)}. Use worktree, staged or both.`);
+  if (opts.source?.trim()) {
+    args.push('--source', await resolveCommit(runner, v, opts.source.trim()));
+  }
+  args.push('--', ...paths);
+  await runner.run(v.path, args, { timeoutMs: 180000 });
+}
+
+const SHOW_OUTPUT_LIMIT = 400_000;
+
+export async function getShow(runner: GitRunner, repoPath: string, target: string): Promise<{ ref: string; sha: string; output: string; truncated: boolean }> {
+  const v = await validateRepo(runner, repoPath);
+  const sha = await resolveCommit(runner, v, target);
+  const res = await runner.run(
+    v.path,
+    ['show', '--no-color', '--no-ext-diff', '--stat', '--summary', '--patch', '--format=fuller', sha],
+    { timeoutMs: 120000 },
+  );
+  const full = (res.stdout + res.stderr).trimEnd();
+  const truncated = full.length > SHOW_OUTPUT_LIMIT;
+  return { ref: target, sha, output: truncated ? full.slice(0, SHOW_OUTPUT_LIMIT) : full, truncated };
+}
+
+export async function getShortlog(
+  runner: GitRunner,
+  repoPath: string,
+  opts: { target?: string; all?: boolean },
+): Promise<{ entries: { author: string; email: string; count: number }[]; output: string }> {
+  const v = await validateRepo(runner, repoPath);
+  const args = ['shortlog', '-s', '-n', '-e'];
+  if (opts.all) args.push('--all');
+  else args.push(await resolveCommit(runner, v, opts.target?.trim() || 'HEAD'));
+  const res = await runner.run(v.path, args, { timeoutMs: 120000 });
+  const entries: { author: string; email: string; count: number }[] = [];
+  for (const line of res.stdout.split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(.+?)\s+<([^>]*)>\s*$/.exec(line);
+    if (!match) continue;
+    entries.push({ author: match[2].trim(), email: match[3], count: Number(match[1]) });
+  }
+  return { entries, output: (res.stdout + res.stderr).trimEnd() };
+}
+
+export async function getCherry(
+  runner: GitRunner,
+  repoPath: string,
+  opts: { upstream: string; head?: string },
+): Promise<{ upstream: string; head: string; entries: { sha: string; subject: string; sign: '+' | '-' }[]; output: string }> {
+  const v = await validateRepo(runner, repoPath);
+  const upstreamIn = opts.upstream?.trim();
+  if (!upstreamIn) throw new Error('Choose an upstream branch for git cherry');
+  const headIn = opts.head?.trim() || 'HEAD';
+  const upstream = await resolveCommit(runner, v, upstreamIn);
+  const head = await resolveCommit(runner, v, headIn);
+  const res = await runner.run(v.path, ['cherry', '-v', upstream, head], { timeoutMs: 120000 });
+  const entries: { sha: string; subject: string; sign: '+' | '-' }[] = [];
+  for (const line of res.stdout.split(/\r?\n/)) {
+    const match = /^([+-])\s+([0-9a-f]+)\s+(.*)$/.exec(line.trim());
+    if (!match) continue;
+    entries.push({ sign: match[1] as '+' | '-', sha: match[2], subject: match[3] });
+  }
+  return { upstream: upstreamIn, head: headIn, entries, output: (res.stdout + res.stderr).trimEnd() };
+}
+
+export async function getReleaseNotes(
+  runner: GitRunner,
+  repoPath: string,
+  targetRef: string,
+): Promise<{ target: string; targetRef: string; previousTag?: string; notes: string }> {
+  const v = await validateRepo(runner, repoPath);
+  const targetIn = targetRef.trim() || 'HEAD';
+  const target = await resolveCommit(runner, v, targetIn);
+  let previousTag: string | undefined;
+  try {
+    previousTag = (await runner.text(v.path, ['describe', '--tags', '--abbrev=0', `${target}^`], { env: READ_ENV })).trim() || undefined;
+  } catch {
+    previousTag = undefined;
+  }
+  const range = previousTag ? `${previousTag}..${target}` : target;
+  const res = await runner.run(
+    v.path,
+    ['log', '--no-merges', '--reverse', '--pretty=format:- %s (%h, %an)', range],
+    { timeoutMs: 120000 },
+  );
+  return { target, targetRef: targetIn, previousTag, notes: res.stdout.trimEnd() };
 }
 
 export async function applyPatch(runner: GitRunner, repoPath: string, filePath: string): Promise<string> {

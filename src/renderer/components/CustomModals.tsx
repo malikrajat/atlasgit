@@ -42,6 +42,7 @@ import { DEFAULT_GITFLOW } from '../../shared/defaults';
 import { activeRepo, createBranchInRepoAction, ensureAiReady, confirmAiSend, requireRepo } from '../actions';
 import { Modal, Field, Check, Spinner } from './ui';
 import { FolderImportModal } from './FolderImportModal';
+import { GitConfigModal } from './GitConfigModal';
 import { MarkdownComposer } from './MarkdownComposer';
 
 function errMsg(err: unknown): string {
@@ -83,6 +84,7 @@ export function CustomModalHost() {
     case 'submodule-add': return <SubmoduleAddModal />;
     case 'provider-repos': return <ProviderReposModal data={modal.data ?? {}} />;
     case 'folder-import': return <FolderImportModal data={modal.data ?? {}} />;
+    case 'git-config': return <GitConfigModal data={modal.data ?? {}} />;
     default: return null;
   }
 }
@@ -3060,4 +3062,3 @@ function ProviderReposModal({ data }: { data: Record<string, unknown> }) {
     </Modal>
   );
 }
-

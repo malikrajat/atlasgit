@@ -1,5 +1,9 @@
 use atlasgit_lib::defaults::new_id;
 use atlasgit_lib::diffparse::{build_added_file_diff, build_partial_patch, parse_unified_diff};
+use atlasgit_lib::git::advanced::{
+    get_cherry, get_config, get_release_notes, get_shortlog, get_show, get_status, restore_paths,
+    run_maintenance, set_config, unset_config,
+};
 use atlasgit_lib::git::branching::{create_branch, merge_branch};
 use atlasgit_lib::git::conflict::{
     apply_choice_to_working_text, count_conflict_markers, parse_conflict_markers,
@@ -268,6 +272,95 @@ fn store_upgrade_backs_up_and_preserves_ai_providers_tokens_and_preferences() {
     );
     drop(vault2);
     drop(reopened_arc);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn git_daily_commands_status_restore_inspection_and_config() {
+    let dir = temp_repo("daily-commands");
+    let runner = GitRunner::new("git");
+    let p = dir.to_str().unwrap();
+    fs::write(dir.join("README.md"), "# Demo\n").unwrap();
+    let base = commit_all(&runner, &dir, "chore: base");
+    runner
+        .run(
+            p,
+            &["tag", "-a", "v1.0.0", "-m", "Initial", &base],
+            &RunOptions::default(),
+        )
+        .unwrap();
+
+    // Status sees a detached working edit and restore discards it.
+    fs::write(dir.join("README.md"), "# Local edit\n").unwrap();
+    let dirty = get_status(&runner, p).unwrap();
+    assert_eq!(dirty["clean"], false);
+    assert!(dirty["output"].as_str().unwrap().contains("README.md"));
+    restore_paths(
+        &runner,
+        p,
+        &json!({ "paths": ["README.md"], "source": "HEAD", "mode": "worktree" }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("README.md")).unwrap(),
+        "# Demo\n"
+    );
+    assert_eq!(get_status(&runner, p).unwrap()["clean"], true);
+
+    // Add a commit after the tag and inspect it with show/shortlog/release notes.
+    fs::write(dir.join("feature.txt"), "feature\n").unwrap();
+    let feature_sha = commit_all(&runner, &dir, "feat: after release");
+    let shown = get_show(&runner, p, &feature_sha).unwrap();
+    assert_eq!(shown["sha"], feature_sha);
+    assert!(shown["output"]
+        .as_str()
+        .unwrap()
+        .contains("feat: after release"));
+    let short = get_shortlog(&runner, p, &json!({ "target": "HEAD" })).unwrap();
+    let authors = short["entries"].as_array().unwrap();
+    assert!(authors
+        .iter()
+        .any(|entry| entry["author"] == "Atlas Tester" && entry["count"].as_u64().unwrap() >= 1));
+    let notes = get_release_notes(&runner, p, "HEAD").unwrap();
+    assert_eq!(notes["previousTag"], "v1.0.0");
+    assert!(notes["notes"]
+        .as_str()
+        .unwrap()
+        .contains("feat: after release"));
+
+    // A commit on a side branch is reported by git cherry as not patch-equivalent upstream.
+    runner
+        .run(
+            p,
+            &["switch", "-c", "feature/cherry", &base],
+            &RunOptions::default(),
+        )
+        .unwrap();
+    fs::write(dir.join("cherry.txt"), "cherry\n").unwrap();
+    commit_all(&runner, &dir, "feat: cherry candidate");
+    let cherry = get_cherry(
+        &runner,
+        p,
+        &json!({ "upstream": "main", "head": "feature/cherry" }),
+    )
+    .unwrap();
+    assert!(cherry["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| { entry["sign"] == "+" && entry["subject"] == "feat: cherry candidate" }));
+
+    // Local config and aliases can include underscores and be removed safely.
+    set_config(&runner, Some(p), "local", "alias.co", "checkout").unwrap();
+    set_config(&runner, Some(p), "local", "alias.my-co", "!git status").unwrap();
+    let aliases = get_config(&runner, Some(p), "local", Some("alias.")).unwrap();
+    assert_eq!(aliases.len(), 2);
+    unset_config(&runner, Some(p), "local", "alias.co").unwrap();
+    let after = get_config(&runner, Some(p), "local", Some("alias.")).unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["key"], "alias.my-co");
+    let gc = run_maintenance(&runner, p, "gc").unwrap();
+    assert!(!gc.trim().is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -87,6 +87,21 @@ export async function pushTags(runner: GitRunner, repoPath: string, remote?: str
   return (res.stderr + res.stdout).trim();
 }
 
+export async function pushTag(runner: GitRunner, repoPath: string, name: string, remote?: string): Promise<string> {
+  const v = await validateRepo(runner, repoPath);
+  await validateTagName(runner, name);
+  const args = ['push'];
+  if (remote?.trim()) {
+    args.push(remote.trim());
+  } else {
+    const remotes = (await runner.text(v.path, ['remote'], { env: { GIT_OPTIONAL_LOCKS: '0' } })).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (remotes[0]) args.push(remotes[0]);
+  }
+  args.push(`refs/tags/${name.trim()}`);
+  const res = await runner.run(v.path, args, { timeoutMs: 300000 });
+  return (res.stderr + res.stdout).trim();
+}
+
 export async function verifyStashExists(runner: GitRunner, v: ValidatedRepo, index: number): Promise<string> {
   return (await runner.text(v.path, ['rev-parse', '--verify', stashRef(index)], { env: READ_ENV })).trim();
 }

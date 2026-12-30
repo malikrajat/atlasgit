@@ -55,6 +55,7 @@ import {
   generateCommitMessageAction,
   preCommitReviewAction,
   pushActiveRepo,
+  restorePathsAction,
   skipOperationAction,
 } from '../actions';
 import { Avatar, Check, Field, Spinner } from './ui';
@@ -342,6 +343,7 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
       return [
         { label: 'Stage file', icon: <Plus size={13} />, onClick: () => void stagePaths([f.path]) },
         { label: 'Discard changes…', icon: <Undo2 size={13} />, danger: true, onClick: () => void discardFile(f) },
+        ...(f.kind !== 'untracked' ? [{ label: 'Restore file from HEAD… (git restore)', icon: <RotateCcw size={13} />, danger: true, onClick: () => void restorePathsAction([f.path], 'HEAD') }] : []),
         { label: 'Ignore file (add to .gitignore)', icon: <FilePlus2 size={13} />, onClick: () => void ignoreFile(f.path) },
         ...(f.path.includes('.') ? [{ label: `Ignore extension (*.${f.path.split('.').pop()})`, icon: <FilePlus2 size={13} />, onClick: () => void ignoreFile(`*.${f.path.split('.').pop()}`) }] : []),
         { label: 'Stash file', icon: <Archive size={13} />, onClick: () => void stashFile(f) },
@@ -354,6 +356,7 @@ export function RightPanel({ repoPath, snap, tabId }: { repoPath: string; snap: 
     return [
       { label: t('Unstage file'), icon: <ArrowDown size={13} />, onClick: () => void unstagePaths([f.path]) },
       { label: t('Open staged diff'), icon: <FileDiff size={13} />, onClick: () => openFile(f, 'staged') },
+      { label: 'Restore file from HEAD… (git restore)', icon: <RotateCcw size={13} />, danger: true, onClick: () => void restorePathsAction([f.path], 'HEAD') },
       ...commonTail,
     ];
   };

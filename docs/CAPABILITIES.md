@@ -14,6 +14,7 @@ AtlasGit is an independent, account-free visual Git desktop client built with Ru
 
 - Multi-lane topological SVG lane map rendered from real `git log` output, with merge edges, WIP and stash nodes, local/remote branch and tag labels, virtualization, lazy loading and resizable columns.
 - Search and filters, branch isolation ("Isolate in graph"), hide tags/stashes/branches, multi-select commit ranges, commit details with rename-aware file stats, reflog, blame and file history.
+- Top-level **Git** menu with icons for `git status`, working/staged/compare diffs, `git switch`, `git restore`, `git reset`, `git revert`, `git rebase`, `git cherry-pick`, `git cherry`, tags, releases, `git blame`, `git reflog`, `git shortlog`, `git show`, `git bisect`, `git config`, aliases and `git gc`.
 - Command palette (Ctrl+P) covering navigation, Git actions and preferences, with customizable keyboard shortcuts.
 
 ## Staging, diffs & conflicts
@@ -25,11 +26,12 @@ AtlasGit is an independent, account-free visual Git desktop client built with Ru
 
 ## Branching, history rewriting & workflows
 
-- Branch create/rename/delete/checkout, upstream configuration, remote add/rename/remove/edit, fetch, pull, push (including force-push and per-repository results), remote branch deletion and prune.
+- Branch create/rename/delete/checkout/switch, upstream configuration, remote add/rename/remove/edit, fetch, pull, push (including force-push and per-repository results), remote branch deletion and prune.
 - Merge, rebase, cherry-pick (single and multi-commit), revert, reset modes, abort/continue/skip for in-progress operations.
 - "Revise on Top" rebase wizard with a plain-language preview and conflict heads-up, plus an interactive rebase plan editor and AI-assisted commit recomposition (reword/fixup groups with validated plans).
 - Undo/redo journal for supported local history operations with a safety stash on hard undo.
-- Stash workflows (push with options, apply, pop, drop, branch), tags (lightweight/annotated, delete, push), bisect, notes, worktrees, submodules, Git LFS actions, hooks management, patch create/apply and Gitflow (init, start, finish, abort).
+- Stash workflows (push with options, apply, pop, drop, branch), tags (lightweight/annotated from any commit, delete, push), release creation from a commit or tag with generated notes and optional GitHub/GitLab publishing, bisect, notes, worktrees, submodules, Git LFS actions, hooks management, patch create/apply and Gitflow (init, start, finish, abort).
+- Local/global Git config and alias manager, file restore from any commit or the index, and reflog inspection with inspect, diff, checkout, reset and copy actions.
 
 ## Radar
 

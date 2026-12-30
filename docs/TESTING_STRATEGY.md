@@ -53,7 +53,7 @@ The previous implementation's Vitest suite (`tests/unit/graph-diff.test.ts`, `te
 
 Command: `npx tauri build --bundles nsis` (release LTO build, NSIS current-user installer). The bundled app is the latest frontend + Rust backend (including AI catalog/recompose/stash, providers, agent restart guard and the GraphView stale-selection fix).
 
-- The Windows installer is built locally with `npm run dist:win:exe` and written to `release/atlasgit_2.1.0_x64-setup.exe`.
+- The Windows installer is built locally with `npm run dist:win:exe` and written to `release/atlasgit_2.2.0_x64-setup.exe`.
 - Release-app UI smoke in this pass (`tools/tauri-revise-smoke.mjs` against the rebuilt release exe with isolated data dir): toolbar → Revise on Top wizard showed commit preview + conflict heads-up for `a.txt`; real rebase paused in conflict editor with guide + deterministic suggestion; applying suggestions, auto-advancing to the next conflicted file, Save & Mark Resolved and Continue rebase completed; plain terminal opened a live Windows PowerShell session in the repository folder (`isTerminal`, status `running`, xterm rendered); Preferences ▸ Editor & In-App Terminal opened; **0 console/page errors**. Screenshots `.tmp/screenshots/90-revise-wizard.png`, `91-conflict-guide-suggestion.png`, `92-plain-terminal.png`.
 - Earlier installer evidence (pre-rebase-pass build) remains valid for NSIS install/uninstall mechanics:
 - Installers are build outputs and are never committed; see `THIRD_PARTY_NOTICES.md` for dependency licenses.

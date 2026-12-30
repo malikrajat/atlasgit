@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import {
   Activity, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Boxes, Check, CircleDot, Cloud, Command, Download, ExternalLink, FileCode2, FileDiff, FilePlus2,
-  FolderGit2, FolderOpen, FolderSearch, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, Heart, Info, Layers, ListTree, Logs, Plus, RefreshCw,
-  Radar, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Users, X, Zap,
+  FolderGit2, FolderOpen, FolderSearch, GitBranch, GitCommitHorizontal, GitCompare, GitCompareArrows, GitFork, GitMerge, GitPullRequest, Heart, History, Info, Layers, ListTree, Logs, Plus, RefreshCw,
+  Radar, Rocket, RotateCcw, Search, Settings, Settings2, SlidersHorizontal, Sparkles, SquareTerminal, Tag, Terminal, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import { useApp } from './store';
 import { t } from './i18n';
@@ -15,11 +15,16 @@ import {
   addRemoteAction,
   applyPatchAction,
   autoResolveConflictsAction,
+  blameFileAction,
   bisectFlow,
+  cherryAction,
+  cherryPickPickerAction,
   changelogAction,
+  compareRefsAction,
   composeCommitsAction,
   continueOperationAction,
   createBranchAction,
+  createReleaseAction,
   createPatchAction,
   createTagAction,
   createWorktreeAction,
@@ -27,6 +32,9 @@ import {
   explainAction,
   fetchActiveRepo,
   generateGitignoreAction,
+  gitConfigAction,
+  gitStatusAction,
+  openDiffAction,
   openCopilotTab,
   openInteractiveRebase,
   openPullRequestsForRepo,
@@ -39,8 +47,14 @@ import {
   pullActiveRepo,
   pushActiveRepo,
   redoActive,
+  reflogAction,
   refreshActiveRepo,
+  resetToAction,
+  restorePathsAction,
+  revertCommitPickerAction,
   runMaintenanceAction,
+  shortlogAction,
+  showCommitAction,
   showRepoInfoAction,
   skipOperationAction,
   abortOperationAction,
@@ -48,6 +62,7 @@ import {
   stashPushAction,
   stashWithAiMessageAction,
   suggestBranchNameAction,
+  switchBranchAction,
   undoActive,
 } from './actions';
 
@@ -65,6 +80,12 @@ function focusComposer(): void {
   const el = document.querySelector('.composer-summary') as HTMLInputElement | null;
   if (el) { el.focus(); return; }
   useApp.getState().toast('info', 'Open a repository first', 'The commit planner lives in the right panel of a repository tab.');
+}
+
+function selectedCommitSha(): string | undefined {
+  const s = useApp.getState();
+  const selection = s.selections[s.activeTabId];
+  return selection?.kind === 'commit' ? selection.sha : undefined;
 }
 
 export const COMMANDS: CommandDef[] = [
@@ -118,6 +139,23 @@ export const COMMANDS: CommandDef[] = [
   { id: 'git.redo', title: 'Redo Git Operation', category: 'Git', icon: <Command size={15} />, requiresRepo: true, run: () => redoActive() },
   { id: 'git.focusComposer', title: 'Focus Commit Message Field', category: 'Git', icon: <GitCommitHorizontal size={15} />, requiresRepo: true, run: () => focusComposer() },
   { id: 'git.createTag', title: 'Create Tag…', category: 'Git', icon: <Tag size={15} />, requiresRepo: true, run: () => { const a = activeRepo(); if (a) void createTagAction(a.snap.head.sha); } },
+  { id: 'git.status', title: 'Git Status (git status)', category: 'Git', keywords: 'status working tree branch ahead behind clean', icon: <Activity size={15} />, requiresRepo: true, run: () => gitStatusAction() },
+  { id: 'git.diffWorking', title: 'View Working Tree Diff (git diff)', category: 'Git', keywords: 'diff working unstaged changes', icon: <FileDiff size={15} />, requiresRepo: true, run: () => openDiffAction('worktree') },
+  { id: 'git.diffStaged', title: 'View Staged Diff (git diff --cached)', category: 'Git', keywords: 'diff staged index cached changes', icon: <FileDiff size={15} />, requiresRepo: true, run: () => openDiffAction('staged') },
+  { id: 'git.compareRefs', title: 'Compare Refs / Branches (git diff)…', category: 'Git', keywords: 'diff compare branch tag range', icon: <GitCompareArrows size={15} />, requiresRepo: true, run: () => compareRefsAction() },
+  { id: 'git.switch', title: 'Switch Branch (git switch)…', category: 'Git', keywords: 'switch checkout branch change move', icon: <GitBranch size={15} />, requiresRepo: true, run: () => switchBranchAction() },
+  { id: 'git.restore', title: 'Restore Files (git restore)…', category: 'Git', keywords: 'restore discard revert file unstage overwrite from commit', icon: <RotateCcw size={15} />, requiresRepo: true, run: () => restorePathsAction() },
+  { id: 'git.reset', title: 'Reset Current Branch (git reset)…', category: 'Git', keywords: 'reset soft mixed hard move branch undo commit', icon: <GitCommitHorizontal size={15} />, requiresRepo: true, run: () => resetToAction() },
+  { id: 'git.revert', title: 'Revert a Commit (git revert)…', category: 'Git', keywords: 'revert inverse undo commit new commit', icon: <RotateCcw size={15} />, requiresRepo: true, run: () => revertCommitPickerAction() },
+  { id: 'git.cherryPick', title: 'Cherry-pick Commits (git cherry-pick)…', category: 'Git', keywords: 'cherry pick copy apply commits another branch', icon: <GitCommitHorizontal size={15} />, requiresRepo: true, run: () => cherryPickPickerAction() },
+  { id: 'git.cherry', title: 'Git Cherry — Find Unapplied Commits…', category: 'Advanced Git', keywords: 'cherry patch identity compare equivalent commits', icon: <GitCompare size={15} />, requiresRepo: true, run: () => cherryAction() },
+  { id: 'git.createRelease', title: 'Create Release (Tag + Notes)…', category: 'Git', keywords: 'release tag notes publish github gitlab changelog', icon: <Rocket size={15} />, requiresRepo: true, run: () => createReleaseAction(selectedCommitSha()) },
+  { id: 'git.show', title: 'Show Commit (git show)…', category: 'Git', keywords: 'show inspect patch metadata commit details', icon: <Info size={15} />, requiresRepo: true, run: () => showCommitAction() },
+  { id: 'git.shortlog', title: 'Shortlog — Contributors by Commit Count…', category: 'Git', keywords: 'shortlog contributors authors commits summary', icon: <Users size={15} />, requiresRepo: true, run: () => shortlogAction() },
+  { id: 'git.blame', title: 'Blame File (git blame)…', category: 'Git', keywords: 'blame annotate lines author file', icon: <Search size={15} />, requiresRepo: true, run: () => blameFileAction() },
+  { id: 'git.reflog', title: 'Reflog — Recent HEAD Movements…', category: 'Advanced Git', keywords: 'reflog reset recover lost commits head history', icon: <History size={15} />, requiresRepo: true, run: () => reflogAction() },
+  { id: 'git.config', title: 'Git Config (Local / Global)…', category: 'Git', keywords: 'config settings user name email core editor local global', icon: <Settings2 size={15} />, requiresRepo: true, run: () => gitConfigAction('config') },
+  { id: 'git.aliases', title: 'Git Aliases…', category: 'Git', keywords: 'alias shortcut command config', icon: <SquareTerminal size={15} />, requiresRepo: true, run: () => gitConfigAction('aliases') },
   { id: 'git.createWorktree', title: 'Create Worktree…', category: 'Git', icon: <Layers size={15} />, requiresRepo: true, run: () => createWorktreeAction() },
   { id: 'git.interactiveRebase', title: 'Review & Revise Recent Commits (Interactive Rebase)…', category: 'Advanced Git', keywords: 'rebase reword squash reorder history edit', icon: <SlidersHorizontal size={15} />, requiresRepo: true, run: () => openInteractiveRebase('HEAD~1') },
   { id: 'git.rebaseWizard', title: 'Revise Current Branch on Top of Another Branch (Rebase)…', category: 'Advanced Git', keywords: 'rebase onto put on top move commits', icon: <GitMerge size={15} />, requiresRepo: true, run: () => openRebaseWizard() },

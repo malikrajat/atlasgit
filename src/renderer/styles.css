@@ -3750,3 +3750,81 @@ button.feature-tile:hover .ft-icon { background: var(--accent-soft); color: var(
   .titlebar-repos-btn span { display: none; }
   .titlebar-repos-btn { width: 28px; padding: 0; justify-content: center; }
 }
+
+/* ---------- Git menu & Git config / aliases ---------- */
+.menu-dropdown {
+  max-height: calc(100vh - var(--titlebar-h) - 12px);
+  max-width: min(520px, calc(100vw - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.git-config-tabs {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 13px;
+}
+.git-config-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.git-config-tab:hover { background: var(--bg-hover); color: var(--text); }
+.git-config-tab.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 38%, var(--border)); color: var(--accent); }
+.git-config-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.git-config-toolbar .commit-search { min-width: 160px; }
+.git-config-editor {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  padding: 11px;
+  margin-bottom: 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+}
+.git-config-editor .field { margin: 0; min-width: 180px; }
+.git-config-editor .grow { flex: 1; }
+.git-config-actions { display: flex; align-items: center; gap: 6px; padding-bottom: 1px; }
+.git-config-list {
+  max-height: min(46vh, 460px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  overscroll-behavior: contain;
+}
+.git-config-table th { background: var(--bg-elev); }
+.git-config-table td { vertical-align: top; }
+.git-config-key { width: 34%; white-space: nowrap; color: var(--text-2); }
+.git-config-value { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-config-table .cell-actions { justify-content: flex-end; }
+.git-config-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 140px;
+  padding: 20px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .git-config-editor { flex-wrap: wrap; align-items: stretch; }
+  .git-config-editor .field { min-width: 140px; flex: 1; }
+  .git-config-actions { width: 100%; }
+}

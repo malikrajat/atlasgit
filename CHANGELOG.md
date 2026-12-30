@@ -3,6 +3,14 @@
 All notable changes to atlasgit are documented in this file. The in-app
 **About → Release history** section renders the same release entries.
 
+## v2.2.0 - 2026-12-30
+**A complete daily Git menu: status, diff, switch, restore, reset, revert, rebase, cherry-pick, cherry, tags, releases, blame, reflog, config, aliases, shortlog, show, bisect and garbage collection**
+
+- Added a top-level **Git** menu with icons and matching Command Palette entries for status, working/staged/compare diffs, switch, restore, reset, revert, cherry-pick, git cherry, rebase and interactive rebase, tag and release, show, blame, reflog, shortlog, bisect, config, aliases and `git gc`.
+- Added real Git engine commands for `git status`, `git restore` (working tree, index or both from a chosen commit), `git show`, `git shortlog`, `git cherry`, release-note generation, single-tag push and config removal, with the same behavior in the Rust/Tauri backend and the TypeScript fallback engine.
+- Added a **Create Release** workflow from the selected commit, tag, or HEAD: it suggests the next semantic tag, generates Markdown notes since the previous tag, creates an annotated local tag, and can push that tag and publish a release through a connected GitHub/GitLab integration.
+- Added a **Git Config & Aliases** manager for local and global scopes with search, add, edit, remove, and quick switching between config keys and aliases, plus contextual restore/release shortcuts in file, commit and tag menus.
+
 ## v2.1.0 — 2026-12-29
 **Smarter repository sorting, readable error pop-ups, footer status ribbon, tooltips, SSH alias resolution, automatic dirty-branch choices and Conflict Studio 2.0**
 

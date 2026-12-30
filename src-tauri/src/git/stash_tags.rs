@@ -211,3 +211,35 @@ pub fn push_tags(
     let res = runner.run(&v.path, &refs, &ropts)?;
     Ok(format!("{}{}", res.stderr, res.stdout).trim().to_string())
 }
+
+pub fn push_tag(
+    runner: &GitRunner,
+    repo_path: &str,
+    name: &str,
+    remote: Option<&str>,
+) -> Result<String, GitError> {
+    let v = validate_repo(runner, repo_path)?;
+    validate_tag_name(runner, name)?;
+    let mut args: Vec<String> = vec!["push".into()];
+    if let Some(r) = remote.filter(|s| !s.is_empty()) {
+        if !remote_exists(runner, &v, r) {
+            return Err(GitError::new(format!("Remote not found: {r}")));
+        }
+        args.push(r.to_string());
+    } else {
+        let out = runner
+            .text(&v.path, &["remote"], &read_env())
+            .unwrap_or_default();
+        if let Some(first) = out.lines().map(|s| s.trim()).find(|s| !s.is_empty()) {
+            args.push(first.to_string());
+        }
+    }
+    args.push(format!("refs/tags/{}", name.trim()));
+    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let ropts = RunOptions {
+        timeout_ms: Some(300_000),
+        ..Default::default()
+    };
+    let res = runner.run(&v.path, &refs, &ropts)?;
+    Ok(format!("{}{}", res.stderr, res.stdout).trim().to_string())
+}

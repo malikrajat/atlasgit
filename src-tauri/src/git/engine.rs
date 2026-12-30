@@ -1076,6 +1076,7 @@ impl GitEngine {
         let res: Result<Value, GitError> = (|| -> Result<Value, GitError> {
             match command {
                 "getState" => self.snapshot(rp, None).map_err(GitError::new),
+                "getStatus" => get_status(&runner, rp),
                 "getGraph" => (|| {
                     let snap = self.snapshot(rp, None).map_err(GitError::new)?;
                     let v = validate_repo(&runner, snap["path"].as_str().unwrap_or(rp))?;
@@ -1090,6 +1091,10 @@ impl GitEngine {
                     Ok(data)
                 })(),
                 "getCommitDetails" => get_commit_details(&runner, rp, &arg_str(&args, "sha")),
+                "gitShow" => get_show(&runner, rp, &arg_str(&args, "ref")),
+                "shortlog" => get_shortlog(&runner, rp, &args),
+                "cherry" => get_cherry(&runner, rp, &args),
+                "getReleaseNotes" => get_release_notes(&runner, rp, &arg_str(&args, "target")),
                 "getDiff" => get_diff(&runner, rp, &args["source"], None),
                 "getFileContent" | "readEditorFile" => read_editor_file(
                     &runner,
@@ -1332,7 +1337,7 @@ impl GitEngine {
                     );
                     self.refresh(rp, "pin-branch").map_err(GitError::new)
                 })(),
-                "checkout" => {
+                "checkout" | "switch" => {
                     let target = arg_str(&args, "target");
                     self.mutate(
                         rp,
@@ -1426,6 +1431,18 @@ impl GitEngine {
                         &[],
                         || reset_to(&runner, rp, &target, &mode),
                     )
+                }
+                "restore" => {
+                    let paths = arg_strs(&args, "paths");
+                    let mode = args["mode"].as_str().unwrap_or("worktree").to_string();
+                    let label = if paths.len() == 1 {
+                        format!("Restore {} ({})", paths[0], mode)
+                    } else {
+                        format!("Restore {} files ({})", paths.len(), mode)
+                    };
+                    self.mutate(rp, &label, "restore", "hard", &[], || {
+                        restore_paths(&runner, rp, &args)
+                    })
                 }
                 "abortOperation" => {
                     let kind = arg_opt(&args, "kind");
@@ -1602,6 +1619,17 @@ impl GitEngine {
                         push_tags(r, rp, remote.as_deref())
                     })?;
                     self.refresh(rp, "push-tags").map_err(GitError::new)
+                }
+                "pushTag" => {
+                    let name = arg_str(&args, "name");
+                    let remote = arg_opt(&args, "remote");
+                    let urls = self.remote_urls(rp, remote.as_deref(), false);
+                    let nrunner = self.network_runner(rp, remote.as_deref(), false);
+                    let first = push_tag(&nrunner, rp, &name, remote.as_deref());
+                    self.retry_after_auth_refresh(&urls, Some(rp), first, |r| {
+                        push_tag(r, rp, &name, remote.as_deref())
+                    })?;
+                    self.refresh(rp, "push-tag").map_err(GitError::new)
                 }
                 "addRemote" => {
                     let name = arg_str(&args, "name");
@@ -1906,6 +1934,20 @@ impl GitEngine {
                         scope,
                         &arg_str(&args, "key"),
                         &arg_str(&args, "value"),
+                    )?;
+                    if scope == "global" {
+                        Ok(Value::Null)
+                    } else {
+                        self.refresh(rp, "config").map_err(GitError::new)
+                    }
+                }
+                "unsetConfig" => {
+                    let scope = args["scope"].as_str().unwrap_or("local");
+                    unset_config(
+                        &runner,
+                        if scope == "local" { Some(rp) } else { None },
+                        scope,
+                        &arg_str(&args, "key"),
                     )?;
                     if scope == "global" {
                         Ok(Value::Null)
